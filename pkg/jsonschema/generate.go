@@ -13,6 +13,7 @@ import (
 	"github.com/jesseduffield/lazygit/pkg/utils"
 	"github.com/karimkhaleel/jsonschema"
 	"github.com/samber/lo"
+	"gopkg.in/yaml.v3"
 )
 
 func GetSchemaDir() string {
@@ -20,8 +21,10 @@ func GetSchemaDir() string {
 }
 
 // GenerateSchema writes the schema of the user config, and returns it together
-// with the properties that repeat the fields of a struct that the schema has at
-// an earlier path.
+// with the properties whose struct Config.md shows without its fields. These are
+// the ones that repeat the fields of a struct that the schema has at an earlier
+// path, and gui.theme.diffColors, whose fields are listed in
+// Custom_DiffRenderers.md.
 func GenerateSchema() (*jsonschema.Schema, []*jsonschema.Schema) {
 	schema, repeatedStructs := customReflect(&config.UserConfig{})
 	obj, _ := json.MarshalIndent(schema, "", "  ")
@@ -31,7 +34,12 @@ func GenerateSchema() (*jsonschema.Schema, []*jsonschema.Schema) {
 		fmt.Println("Error writing to file:", err)
 		return nil, nil
 	}
-	return schema, repeatedStructs
+
+	diffColors := schema.Definitions["UserConfig"]
+	for _, key := range []string{"gui", "theme", "diffColors"} {
+		diffColors = getSubSchema(schema, diffColors, key)
+	}
+	return schema, append(repeatedStructs, diffColors)
 }
 
 func getSubSchema(rootSchema, parentSchema *jsonschema.Schema, key string) *jsonschema.Schema {
@@ -64,7 +72,6 @@ func customReflect(v *config.UserConfig) (*jsonschema.Schema, []*jsonschema.Sche
 	inlineKeybindingRefs(schema)
 	repeatedStructs := inlineSharedStructDefinitions(schema, "UserConfig")
 	defaultConfig := config.GetDefaultConfig()
-	defaultConfig.Keybinding.MergeLegacyAltKeybindings()
 	userConfigSchema := schema.Definitions["UserConfig"]
 
 	defaultValue := reflect.ValueOf(defaultConfig).Elem()
@@ -139,8 +146,16 @@ func inlineSharedStructDefinitions(schema *jsonschema.Schema, rootDefinition str
 		}
 	}
 
-	for name := range inlinedDefinitions {
-		if !isReferenced(schema, "#/$defs/"+name) {
+	// An unused definition can still be referenced by another unused one, so this repeats
+	// until there are none left.
+	for {
+		unused := lo.Filter(lo.Keys(inlinedDefinitions), func(name string, _ int) bool {
+			return schema.Definitions[name] != nil && !isReferenced(schema, "#/$defs/"+name)
+		})
+		if len(unused) == 0 {
+			break
+		}
+		for _, name := range unused {
 			delete(schema.Definitions, name)
 		}
 	}
@@ -303,9 +318,30 @@ func setDefaultVals(rootSchema, schema *jsonschema.Schema, defaults any) {
 		if isStruct(value) {
 			setDefaultVals(rootSchema, subSchema, value)
 		} else if !isZeroValue(value) {
-			subSchema.Default = value
+			subSchema.Default = withYamlKeys(value)
 		}
 	}
+}
+
+// withYamlKeys returns a default value as the config file has it: the structs
+// in a list or map become maps with the yaml names of their fields as keys.
+// Other values keep their types, whose MarshalYAML methods say how Config.md
+// shows them.
+func withYamlKeys(value any) any {
+	t := reflect.TypeOf(value)
+	if (t.Kind() != reflect.Slice && t.Kind() != reflect.Map) || !isStructType(t.Elem()) {
+		return value
+	}
+
+	data, err := yaml.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	var result any
+	if err := yaml.Unmarshal(data, &result); err != nil {
+		panic(err)
+	}
+	return result
 }
 
 func isZeroValue(v any) bool {
@@ -328,6 +364,10 @@ func isZeroValue(v any) bool {
 		return rv.IsNil()
 	case reflect.Struct:
 		for i := range rv.NumField() {
+			// Unexported fields aren't in the config file
+			if !rv.Type().Field(i).IsExported() {
+				continue
+			}
 			if !isZeroValue(rv.Field(i).Interface()) {
 				return false
 			}
@@ -339,5 +379,11 @@ func isZeroValue(v any) bool {
 }
 
 func isStruct(v any) bool {
-	return reflect.TypeOf(v).Kind() == reflect.Struct
+	return isStructType(reflect.TypeOf(v))
+}
+
+// A struct that has a MarshalYAML method is a single value in the config file,
+// not a group of settings, so it doesn't count.
+func isStructType(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && !t.Implements(reflect.TypeFor[yaml.Marshaler]())
 }

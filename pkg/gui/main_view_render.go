@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jesseduffield/lazygit/pkg/config"
+	"github.com/jesseduffield/lazygit/pkg/diff_renderer"
 	"github.com/jesseduffield/lazygit/pkg/gocui"
 	"github.com/jesseduffield/lazygit/pkg/gui/types"
 	"github.com/jesseduffield/lazygit/pkg/tasks"
@@ -20,7 +21,9 @@ import (
 // of running the command (see runRender) needs to know about it.
 type renderSpec struct {
 	view *gocui.View
-	cmd  *exec.Cmd
+	// nil for a log of commits that lazygit lays out itself (see
+	// commitLogRender)
+	cmd *exec.Cmd
 	// The width the renderer lays its rendering out to, and the width the view
 	// counts its own wrapping against. Read after the layout pass, which
 	// settles it.
@@ -47,7 +50,8 @@ func (gui *Gui) newRenderTask(view *gocui.View, cmd *exec.Cmd, prefix types.Pref
 	// whose markup we could not otherwise resolve.
 	cmd.Env = append(cmd.Env, "OSC1717=V1")
 
-	if gui.stateAccessor.GetDiffRendererConfigManager().GetDiffRendererType() == config.DiffRendererType_RawGit {
+	diffRendererType := gui.stateAccessor.GetDiffRendererConfigManager().GetDiffRendererType()
+	if diffRendererType == config.DiffRendererType_RawGit {
 		// If we're not using a custom diff renderer, then we don't need to use a pty
 		return gui.newCmdTask(view, cmd, prefix)
 	}
@@ -57,34 +61,21 @@ func (gui *Gui) newRenderTask(view *gocui.View, cmd *exec.Cmd, prefix types.Pref
 	// it before anything else can touch the command's arguments.
 	cmdStr := strings.Join(cmd.Args, " ")
 
-	manager := gui.getManager(view)
-	// The task takes its place among the view's tasks now, although it is only
-	// created after the layout (see the matching call in newCmdTask).
-	reservation := manager.ReserveTask()
+	if diffRendererType == config.DiffRendererType_Builtin {
+		gui.renderAfterLayout(view, func(reservation tasks.TaskReservation, width int) error {
+			spec := renderSpec{view: view, cmd: cmd, width: width}
+			return gui.newTaskForRender(reservation, spec, prefix, cmdStr, gui.builtinRender)
+		})
+		return nil
+	}
 
-	// Mark the view as loading synchronously now, before the layout pass: the
-	// actual task is created in afterLayout (below), which runs after layout, so
-	// without this the next layout pass would clamp the scroll position to the
-	// not-yet-loaded content.
-	manager.StartLoading()
-	// Hold the scrollbar at its current height while the re-render loads, so the
-	// thumb doesn't shrink and snap back when the first partial paint swaps in
-	// (see the matching call in newCmdTask).
-	view.FreezeScrollbarHeight()
-
-	// Run the render after layout so that it gets the correct size
-	gui.afterLayout(func() error {
-		if manager.IsSuperseded(reservation) {
-			return nil
-		}
-
-		// The layout may have changed the size of the view, so only now is the
-		// width to render at known, and with it the renderer command.
-		width := gui.renderWidth(view)
+	// The width to render at is only known after the layout, and with it the
+	// renderer command.
+	gui.renderAfterLayout(view, func(reservation tasks.TaskReservation, width int) error {
 		diffRendererConfigManager := gui.stateAccessor.GetDiffRendererConfigManager()
 		values := config.DiffRendererValues{
 			Width:           width,
-			DiffContext:     gui.c.UserConfig().Git.DiffContextSize,
+			DiffContext:     gui.stateAccessor.GetDiffOptionsManager().ContextSize(),
 			LightBackground: gui.terminalHasLightBackground(),
 		}
 		stdinFilter, stdinFilterErr := diffRendererConfigManager.GetStdinFilterCommand(values)
@@ -158,7 +149,10 @@ type runRender func(spec renderSpec) (startRender, onCloseRender)
 // reservation holds among the view's tasks. key names what is rendered, so that
 // a re-render of the same content can be told from a render of other content.
 func (gui *Gui) newTaskForRender(reservation tasks.TaskReservation, spec renderSpec, prefix types.Prefix, key string, run runRender) error {
-	setColumnsEnvVar(spec.cmd, spec.width)
+	if spec.cmd != nil {
+		setColumnsEnvVar(spec.cmd, spec.width)
+	}
+	gui.widthsAtRender[spec.view.Name()] = spec.view.InnerWidth()
 
 	start, onClose := run(spec)
 
@@ -243,6 +237,32 @@ func (gui *Gui) pipedRender(spec renderSpec) (startRender, onCloseRender) {
 		}
 	}
 
+	return start, onClose
+}
+
+// builtinRender runs the command as it is, and renders the diff that it outputs
+// with lazygit's own diff renderer.
+//
+// Must be called on the UI thread, which is where the terminal's colors can be
+// asked for.
+func (gui *Gui) builtinRender(spec renderSpec) (startRender, onCloseRender) {
+	options := diff_renderer.Options{
+		Width:           spec.width,
+		WrapLines:       spec.view.Wrap,
+		TabWidth:        spec.view.TabWidth,
+		LineNumbers:     gui.stateAccessor.GetDiffRendererConfigManager().ShowLineNumbers(),
+		LightBackground: gui.terminalHasLightBackground(),
+		BackgroundColor: gui.terminalBackgroundColor(),
+		Colors:          gui.g.Colors(),
+		CustomColors:    gui.themeConfig().DiffColors,
+		Tr:              gui.c.Tr,
+	}
+
+	startCommand, onClose := gui.plainRender(spec)
+	start := func() (tasks.Cmd, io.Reader) {
+		cmd, output := startCommand()
+		return cmd, diff_renderer.NewReader(output, options)
+	}
 	return start, onClose
 }
 

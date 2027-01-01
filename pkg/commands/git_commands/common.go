@@ -14,6 +14,7 @@ type GitCommon struct {
 	repoPaths                 *RepoPaths
 	config                    *ConfigCommands
 	diffRendererConfigManager *config.DiffRendererConfigManager
+	diffOptionsManager        *config.DiffOptionsManager
 }
 
 func NewGitCommon(
@@ -24,6 +25,7 @@ func NewGitCommon(
 	repoPaths *RepoPaths,
 	config *ConfigCommands,
 	diffRendererConfigManager *config.DiffRendererConfigManager,
+	diffOptionsManager *config.DiffOptionsManager,
 ) *GitCommon {
 	return &GitCommon{
 		Common:                    cmn,
@@ -33,5 +35,6 @@ func NewGitCommon(
 		repoPaths:                 repoPaths,
 		config:                    config,
 		diffRendererConfigManager: diffRendererConfigManager,
+		diffOptionsManager:        diffOptionsManager,
 	}
 }

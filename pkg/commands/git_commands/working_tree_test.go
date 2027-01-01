@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/go-errors/errors"
+	"github.com/jesseduffield/lazygit/pkg/commands/git_config"
 	"github.com/jesseduffield/lazygit/pkg/commands/models"
 	"github.com/jesseduffield/lazygit/pkg/commands/oscommands"
 	"github.com/jesseduffield/lazygit/pkg/config"
@@ -202,6 +203,7 @@ func TestWorkingTreeDiff(t *testing.T) {
 		ignoreWhitespace    bool
 		contextSize         uint64
 		similarityThreshold int
+		gitConfigs          map[string]string
 		runner              *oscommands.FakeCmdObjRunner
 	}
 
@@ -269,6 +271,22 @@ func TestWorkingTreeDiff(t *testing.T) {
 				ExpectGitArgs([]string{"-C", "/path/to/worktree", "-c", "diff.dstPrefix=b/", "-c", "diff.srcPrefix=a/", "-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--unified=3", "--find-renames=50%", "--submodule", "--color=always", "--no-index", "--", "/dev/null", "test.txt"}, expectedResult, nil),
 		},
 		{
+			testName: "File not tracked with diff.mnemonicPrefix",
+			file: &models.File{
+				Path:             "test.txt",
+				HasStagedChanges: false,
+				Tracked:          false,
+			},
+			mode:                DiffModeRendered,
+			cached:              false,
+			ignoreWhitespace:    false,
+			contextSize:         3,
+			similarityThreshold: 50,
+			gitConfigs:          map[string]string{"diff.mnemonicPrefix": "true"},
+			runner: oscommands.NewFakeRunner(t).
+				ExpectGitArgs([]string{"-C", "/path/to/worktree", "-c", "diff.dstPrefix=b/", "-c", "diff.srcPrefix=a/", "-c", "diff.noprefix=false", "diff", "--no-ext-diff", "--unified=3", "--find-renames=50%", "--submodule", "--color=always", "--no-index", "--src-prefix=i/", "--dst-prefix=w/", "--", "/dev/null", "test.txt"}, expectedResult, nil),
+		},
+		{
 			testName: "Default case (ignore whitespace)",
 			file: &models.File{
 				Path:             "test.txt",
@@ -325,7 +343,7 @@ func TestWorkingTreeDiff(t *testing.T) {
 				worktreePath: "/path/to/worktree",
 			}
 
-			instance := buildWorkingTreeCommands(commonDeps{runner: s.runner, userConfig: userConfig, appState: &config.AppState{}, repoPaths: &repoPaths})
+			instance := buildWorkingTreeCommands(commonDeps{runner: s.runner, userConfig: userConfig, repoPaths: &repoPaths, gitConfig: git_config.NewFakeGitConfig(s.gitConfigs)})
 			result := instance.WorktreeFileDiff(s.file, s.mode, s.cached)
 			assert.Equal(t, expectedResult, result)
 			s.runner.CheckForMissingCalls()
@@ -410,7 +428,7 @@ func TestWorkingTreeShowFileDiff(t *testing.T) {
 				worktreePath: "/path/to/worktree",
 			}
 
-			instance := buildWorkingTreeCommands(commonDeps{runner: s.runner, userConfig: userConfig, appState: &config.AppState{}, repoPaths: &repoPaths})
+			instance := buildWorkingTreeCommands(commonDeps{runner: s.runner, userConfig: userConfig, repoPaths: &repoPaths})
 
 			result, err := instance.ShowFileDiff(s.from, s.to, s.reverse, s.fileName, s.previousPath, s.mode)
 			assert.NoError(t, err)
@@ -908,4 +926,22 @@ func TestWorkingTreeCommands_AllRepoFiles(t *testing.T) {
 			assert.Equal(t, s.expected, result)
 		})
 	}
+}
+
+func TestWorkingTreeCommands_ConflictStages(t *testing.T) {
+	runner := oscommands.NewFakeRunner(t).
+		ExpectGitArgs([]string{"ls-files", "--unmerged", "-z", "--", "file1.txt"},
+			"100644 59069c134c6f9358bef462a4cfc336a757538c1f 1\tfile1.txt\x00100644 4d385fd789d07d0e98969f1a0195056fb37ea1d8 3\tfile1.txt\x00", nil).
+		ExpectGitArgs([]string{"ls-files", "--unmerged", "-z", "--", "file2.txt"}, "", nil)
+	instance := buildWorkingTreeCommands(commonDeps{runner: runner})
+
+	stages, err := instance.ConflictStages("file1.txt")
+	assert.NoError(t, err)
+	assert.Equal(t, []int{1, 3}, stages)
+
+	stages, err = instance.ConflictStages("file2.txt")
+	assert.NoError(t, err)
+	assert.Empty(t, stages)
+
+	runner.CheckForMissingCalls()
 }

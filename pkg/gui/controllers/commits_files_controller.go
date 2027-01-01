@@ -52,8 +52,8 @@ func (self *CommitFilesController) diffTarget() *commitDiffTarget {
 	if self.context().GetRef() == nil && self.context().GetRefRange() == nil {
 		return nil
 	}
-	from, to := self.context().GetFromAndToForDiff()
-	return &commitDiffTarget{from: from, to: to, canRebase: self.context().GetCanRebase()}
+	from, to, reverse := self.context().GetFromToAndReverseForDiff()
+	return &commitDiffTarget{from: from, to: to, reverse: reverse, canRebase: self.context().GetCanRebase()}
 }
 
 func (self *CommitFilesController) GetKeybindings(opts types.KeybindingsOpts) []*types.Binding {
@@ -127,6 +127,14 @@ func (self *CommitFilesController) GetKeybindings(opts types.KeybindingsOpts) []
 			Tooltip:           self.c.Tr.FocusCommitFileDiffTooltip,
 		},
 		{
+			Keys:              opts.GetKeys(opts.Config.Universal.ShowCommitMessage),
+			Handler:           self.showCommitMessage,
+			Description:       self.c.Tr.ShowCommitMessage,
+			DescriptionFunc:   self.showCommitMessageDescription,
+			GetDisabledReason: self.showCommitMessageDisabledReason,
+			Tooltip:           self.c.Tr.ShowCommitMessageTooltip,
+		},
+		{
 			Keys:        opts.GetKeys(opts.Config.Files.ToggleTreeView),
 			Handler:     self.toggleTreeView,
 			Description: self.c.Tr.ToggleTreeView,
@@ -156,6 +164,31 @@ func (self *CommitFilesController) GetKeybindings(opts types.KeybindingsOpts) []
 	}
 
 	return bindings
+}
+
+func (self *CommitFilesController) showCommitMessage() error {
+	commit := self.context().GetCommit()
+	if commit == nil {
+		return nil
+	}
+	return self.c.Helpers().CommitMessageOverlay.Show(commit)
+}
+
+// showCommitMessageDescription describes showing the commit message as nothing
+// over the files of a stash entry; this keeps it out of the keybindings menu
+// there.
+func (self *CommitFilesController) showCommitMessageDescription() string {
+	if self.context().GetCommit() == nil {
+		return ""
+	}
+	return self.c.Tr.ShowCommitMessage
+}
+
+func (self *CommitFilesController) showCommitMessageDisabledReason() *types.DisabledReason {
+	if self.context().GetCommit() == nil {
+		return &types.DisabledReason{Text: self.c.Tr.OnlyAvailableForCommits}
+	}
+	return nil
 }
 
 func (self *CommitFilesController) context() *context.CommitFilesContext {
@@ -193,8 +226,8 @@ func (self *CommitFilesController) GetOnRenderToMain() func() {
 			return
 		}
 
-		from, to := self.context().GetFromAndToForDiff()
-		from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from)
+		from, to, reverse := self.context().GetFromToAndReverseForDiff()
+		from, reverse = self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from, reverse)
 
 		mode := self.c.Helpers().DiffLine.MainViewDiffMode()
 		paths := self.pathsForDiff(node)
@@ -218,8 +251,8 @@ func (self *CommitFilesController) GetFocusedMainViewDiffSource() types.FocusedM
 }
 
 func (self *CommitFilesController) copyDiffToClipboard(paths []string, toastMessage string) error {
-	from, to := self.context().GetFromAndToForDiff()
-	from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from)
+	from, to, reverse := self.context().GetFromToAndReverseForDiff()
+	from, reverse = self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from, reverse)
 
 	cmdObj := self.c.Git().WorkingTree.ShowFileDiffCmdObj(from, to, reverse, paths, git_commands.DiffModePlain)
 	diff, err := cmdObj.RunWithOutput()
@@ -234,7 +267,7 @@ func (self *CommitFilesController) copyDiffToClipboard(paths []string, toastMess
 }
 
 func (self *CommitFilesController) copyFileContentToClipboard(path string) error {
-	_, to := self.context().GetFromAndToForDiff()
+	_, to, _ := self.context().GetFromToAndReverseForDiff()
 	cmdObj := self.c.Git().Commit.ShowFileContentCmdObj(to, path)
 	diff, err := cmdObj.RunWithOutput()
 	if err != nil {
@@ -345,7 +378,7 @@ func (self *CommitFilesController) checkout(node *filetree.CommitFileNode) error
 	}
 
 	self.c.LogAction(self.c.Tr.Actions.CheckoutFile)
-	_, to := self.context().GetFromAndToForDiff()
+	_, to, _ := self.context().GetFromToAndReverseForDiff()
 	if err := self.c.Git().WorkingTree.CheckoutFile(to, node.GetPath()); err != nil {
 		return err
 	}
@@ -423,6 +456,13 @@ func (self *CommitFilesController) canDiscardFileChanges(nodes []*filetree.Commi
 		}
 	}
 
+	if commit := self.context().GetCommit(); commit != nil && commit.NotOnCurrentBranch {
+		return &types.DisabledReason{
+			Text:             self.c.Tr.OnlyForCommitsOfCurrentBranch,
+			ShowErrorInPanel: true,
+		}
+	}
+
 	if self.c.Git().Status.WorkingTreeState().Any() {
 		return &types.DisabledReason{
 			Text:             self.c.Tr.CantPatchWhileRebasingError,
@@ -456,8 +496,8 @@ func (self *CommitFilesController) canEditFiles(nodes []*filetree.CommitFileNode
 }
 
 func (self *CommitFilesController) openDiffTool(node *filetree.CommitFileNode) error {
-	from, to := self.context().GetFromAndToForDiff()
-	from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from)
+	from, to, reverse := self.context().GetFromToAndReverseForDiff()
+	from, reverse = self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from, reverse)
 	_, err := self.c.RunSubprocess(self.c.Git().Diff.OpenDiffToolCmdObj(
 		git_commands.DiffToolCmdOptions{
 			Filepath:    node.GetPath(),
@@ -471,7 +511,7 @@ func (self *CommitFilesController) openDiffTool(node *filetree.CommitFileNode) e
 }
 
 func (self *CommitFilesController) toggleForPatch(selectedNodes []*filetree.CommitFileNode) error {
-	if self.c.UserConfig().Git.DiffContextSize == 0 {
+	if self.c.State().GetDiffOptionsManager().ContextSize() == 0 {
 		return fmt.Errorf(self.c.Tr.Actions.NotEnoughContextForCustomPatch,
 			self.c.UserConfig().Keybinding.Universal.IncreaseContextInDiffView)
 	}
@@ -557,8 +597,8 @@ func (self *CommitFilesController) startPatchBuilder() error {
 func (self *CommitFilesController) currentFromToReverseForPatchBuilding() (string, string, bool) {
 	commitFilesContext := self.context()
 
-	from, to := commitFilesContext.GetFromAndToForDiff()
-	from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from)
+	from, to, reverse := commitFilesContext.GetFromToAndReverseForDiff()
+	from, reverse = self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from, reverse)
 	return from, to, reverse
 }
 
@@ -571,7 +611,9 @@ func (self *CommitFilesController) enter(node *filetree.CommitFileNode) error {
 }
 
 func (self *CommitFilesController) GetOnDoubleClick() func() error {
-	return self.withItemGraceful(self.enter)
+	return self.withItemGraceful(func(node *filetree.CommitFileNode) error {
+		return self.toggleForPatch([]*filetree.CommitFileNode{node})
+	})
 }
 
 func (self *CommitFilesController) handleToggleCommitFileDirCollapsed(node *filetree.CommitFileNode) error {

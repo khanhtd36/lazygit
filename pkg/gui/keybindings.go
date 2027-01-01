@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 
-	"github.com/jesseduffield/lazygit/pkg/config"
 	"github.com/jesseduffield/lazygit/pkg/gocui"
 	"github.com/jesseduffield/lazygit/pkg/gui/context"
 	"github.com/jesseduffield/lazygit/pkg/gui/controllers/helpers"
@@ -69,7 +68,7 @@ func (gui *Gui) keybindingOpts() types.KeybindingsOpts {
 	}
 
 	return types.KeybindingsOpts{
-		GetKeys: config.GetValidatedKeyBindingKeys,
+		GetKeys: types.BindingKeysFromConfig,
 		Config:  keybindingConfig,
 		Guards:  guards,
 	}
@@ -100,39 +99,40 @@ func (gui *Gui) GetInitialKeybindings() ([]*types.Binding, []*gocui.ViewMouseBin
 			Description: gui.c.Tr.ScrollDownMainWindow,
 		},
 		{
-			ViewName:          "files",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyPathToClipboard,
+			ViewName:    "files",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyPathToClipboard,
 		},
 		{
-			ViewName:          "localBranches",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyBranchNameToClipboard,
+			ViewName:    "localBranches",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyBranchNameToClipboard,
 		},
 		{
-			ViewName:          "remoteBranches",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyBranchNameToClipboard,
+			ViewName:    "remoteBranches",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyBranchNameToClipboard,
 		},
 		{
-			ViewName:          "tags",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyTagToClipboard,
+			ViewName:    "remotes",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyRemoteNameToClipboard,
 		},
 		{
-			ViewName:          "commits",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemCommitHashToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyCommitHashToClipboard,
+			ViewName:    "tags",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyTagToClipboard,
+		},
+		{
+			ViewName:    "commits",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemCommitHashToClipboard,
+			Description: gui.c.Tr.CopyCommitHashToClipboard,
 		},
 		{
 			ViewName:    "commits",
@@ -141,30 +141,27 @@ func (gui *Gui) GetInitialKeybindings() ([]*types.Binding, []*gocui.ViewMouseBin
 			Description: gui.c.Tr.ResetCherryPick,
 		},
 		{
-			ViewName:          "reflogCommits",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyCommitHashToClipboard,
+			ViewName:    "reflogCommits",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemCommitHashToClipboard,
+			Description: gui.c.Tr.CopyCommitHashToClipboard,
 		},
 		{
-			ViewName:          "subCommits",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemCommitHashToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyCommitHashToClipboard,
+			ViewName:    "subCommits",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemCommitHashToClipboard,
+			Description: gui.c.Tr.CopyCommitHashToClipboard,
 		},
 		{
 			ViewName: "information",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseLeft)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseLeft)}},
 			Handler:  gui.handleInfoClick,
 		},
 		{
-			ViewName:          "commitFiles",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopyPathToClipboard,
+			ViewName:    "commitFiles",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyPathToClipboard,
 		},
 		{
 			ViewName:    "",
@@ -176,26 +173,26 @@ func (gui *Gui) GetInitialKeybindings() ([]*types.Binding, []*gocui.ViewMouseBin
 		},
 		{
 			ViewName:    "main",
-			Keys:        []gocui.Key{gocui.NewKeyName(gocui.MouseWheelDown)},
+			Keys:        []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelDown)}},
 			Handler:     gui.scrollDownMain,
 			Description: gui.c.Tr.ScrollDown,
 			Alternative: "fn+up",
 		},
 		{
 			ViewName:    "main",
-			Keys:        []gocui.Key{gocui.NewKeyName(gocui.MouseWheelUp)},
+			Keys:        []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelUp)}},
 			Handler:     gui.scrollUpMain,
 			Description: gui.c.Tr.ScrollUp,
 			Alternative: "fn+down",
 		},
 		{
 			ViewName: "secondary",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseWheelDown)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelDown)}},
 			Handler:  gui.scrollDownSecondary,
 		},
 		{
 			ViewName: "secondary",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseWheelUp)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelUp)}},
 			Handler:  gui.scrollUpSecondary,
 		},
 		{
@@ -210,12 +207,12 @@ func (gui *Gui) GetInitialKeybindings() ([]*types.Binding, []*gocui.ViewMouseBin
 		},
 		{
 			ViewName: "confirmation",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseWheelUp)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelUp)}},
 			Handler:  gui.scrollUpConfirmationPanel,
 		},
 		{
 			ViewName: "confirmation",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseWheelDown)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelDown)}},
 			Handler:  gui.scrollDownConfirmationPanel,
 		},
 		{
@@ -239,20 +236,31 @@ func (gui *Gui) GetInitialKeybindings() ([]*types.Binding, []*gocui.ViewMouseBin
 			Handler:  gui.goToConfirmationPanelBottom,
 		},
 		{
-			ViewName:          "submodules",
-			Keys:              opts.GetKeys(opts.Config.Universal.CopyToClipboard),
-			Handler:           gui.handleCopySelectedSideContextItemToClipboard,
-			GetDisabledReason: gui.getCopySelectedSideContextItemToClipboardDisabledReason,
-			Description:       gui.c.Tr.CopySubmoduleNameToClipboard,
+			ViewName:    "submodules",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopySubmoduleNameToClipboard,
+		},
+		{
+			ViewName:    "stash",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedSideContextItemToClipboard,
+			Description: gui.c.Tr.CopyStashRefToClipboard,
+		},
+		{
+			ViewName:    "worktrees",
+			Keys:        opts.GetKeys(opts.Config.Universal.CopyToClipboard),
+			Handler:     gui.handleCopySelectedWorktreeNameToClipboard,
+			Description: gui.c.Tr.CopyWorktreeNameToClipboard,
 		},
 		{
 			ViewName: "extras",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseWheelUp)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelUp)}},
 			Handler:  gui.scrollUpExtra,
 		},
 		{
 			ViewName: "extras",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseWheelDown)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseWheelDown)}},
 			Handler:  gui.scrollDownExtra,
 		},
 		{
@@ -290,7 +298,7 @@ func (gui *Gui) GetInitialKeybindings() ([]*types.Binding, []*gocui.ViewMouseBin
 		{
 			ViewName: "extras",
 			Tag:      "navigation",
-			Keys:     []gocui.Key{gocui.NewKeyName(gocui.MouseLeft)},
+			Keys:     []types.BindingKey{{Key: gocui.NewKeyName(gocui.MouseLeft)}},
 			Handler:  gui.handleFocusCommandLog,
 		},
 	}
@@ -338,6 +346,7 @@ func (gui *Gui) GetInitialKeybindingsWithCustomCommands() ([]*types.Binding, []*
 		for _, binding := range bindings {
 			binding.ViewName = viewName
 		}
+		gui.newUserKeyPrecedence(bindings).removeKeysTakenByUser(bindings)
 		return bindings, nil
 	}
 
@@ -346,8 +355,11 @@ func (gui *Gui) GetInitialKeybindingsWithCustomCommands() ([]*types.Binding, []*
 	if err != nil {
 		log.Fatal(err)
 	}
-	// prepending because we want to give our custom keybindings precedence over default keybindings
+	// Prepending, so that a custom command takes precedence over a builtin
+	// command that the user assigned the same key to. Over the default keys of
+	// builtin commands, removeKeysTakenByUser gives it precedence.
 	bindings = append(customBindings, bindings...)
+	gui.newUserKeyPrecedence(bindings).removeKeysTakenByUser(bindings)
 	return bindings, mouseBindings
 }
 
@@ -355,6 +367,7 @@ func (gui *Gui) resetKeybindings() {
 	gui.g.DeleteAllKeybindings()
 
 	bindings, mouseBindings := gui.GetInitialKeybindingsWithCustomCommands()
+	gui.userKeyPrecedence = gui.newUserKeyPrecedence(bindings)
 
 	for _, binding := range bindings {
 		gui.SetKeybinding(binding)
@@ -382,7 +395,7 @@ func (gui *Gui) SetKeybinding(binding *types.Binding) {
 	}
 
 	for _, key := range binding.Keys {
-		gui.g.SetKeybinding(binding.ViewName, key, handler)
+		gui.g.SetKeybinding(binding.ViewName, key.Key, handler)
 	}
 }
 

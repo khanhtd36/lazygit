@@ -32,6 +32,42 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			},
 		},
 		{
+			name: "Gui.Theme.DiffColors.Scheme",
+			setup: func(config *UserConfig, value string) {
+				config.Gui.Theme.DiffColors.Scheme = value
+			},
+			testCases: []testCase{
+				{value: "coloredBackground", valid: true},
+				{value: "coloredText", valid: true},
+				{value: "", valid: false},
+				{value: "invalid_value", valid: false},
+			},
+		},
+		{
+			name: "Gui.DarkTheme.DiffColors.Scheme",
+			setup: func(config *UserConfig, value string) {
+				config.Gui.DarkTheme.DiffColors.Scheme = value
+			},
+			testCases: []testCase{
+				{value: "coloredBackground", valid: true},
+				{value: "coloredText", valid: true},
+				{value: "", valid: true},
+				{value: "invalid_value", valid: false},
+			},
+		},
+		{
+			name: "Gui.LightTheme.DiffColors.Scheme",
+			setup: func(config *UserConfig, value string) {
+				config.Gui.LightTheme.DiffColors.Scheme = value
+			},
+			testCases: []testCase{
+				{value: "coloredBackground", valid: true},
+				{value: "coloredText", valid: true},
+				{value: "", valid: true},
+				{value: "invalid_value", valid: false},
+			},
+		},
+		{
 			name: "Gui.ShowDivergenceFromBaseBranch",
 			setup: func(config *UserConfig, value string) {
 				config.Gui.ShowDivergenceFromBaseBranch = value
@@ -92,9 +128,9 @@ func TestUserConfigValidate_enums(t *testing.T) {
 				{value: "date-order", valid: true},
 				{value: "author-date-order", valid: true},
 				{value: "topo-order", valid: true},
-				{value: "default", valid: true},
 
 				{value: "", valid: false},
+				{value: "default", valid: false},
 				{value: "invalid_value", valid: false},
 			},
 		},
@@ -113,9 +149,25 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			},
 		},
 		{
+			name: "Git.Log.WholeGraphBranches",
+			setup: func(config *UserConfig, value string) {
+				config.Git.Log.WholeGraphBranches = value
+			},
+			testCases: []testCase{
+				{value: "upstream", valid: true},
+				{value: "local", valid: true},
+				{value: "localAndUpstreams", valid: true},
+				{value: "localAndRemote", valid: true},
+				{value: "all", valid: true},
+
+				{value: "", valid: false},
+				{value: "invalid_value", valid: false},
+			},
+		},
+		{
 			name: "Keybindings",
 			setup: func(config *UserConfig, value string) {
-				config.Keybinding.Universal.Quit = Keybinding{value}
+				config.Keybinding.Universal.Quit = NewKeybinding(value)
 			},
 			testCases: []testCase{
 				{value: "", valid: true},
@@ -130,7 +182,7 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, value string) {
 				labels := strings.Split(value, ",")
 				config.Keybinding.Universal.JumpToBlock = lo.Map(labels, func(label string, _ int) Keybinding {
-					return Keybinding{label}
+					return NewKeybinding(label)
 				})
 			},
 			testCases: []testCase{
@@ -147,7 +199,7 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, value string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key:     Keybinding{value},
+						Key:     NewKeybinding(value),
 						Command: "echo 'hello'",
 					},
 				}
@@ -165,10 +217,10 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, value string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key:         Keybinding{"X"},
+						Key:         NewKeybinding("X"),
 						Description: "My Custom Commands",
 						CommandMenu: []CustomCommand{
-							{Key: Keybinding{value}, Command: "echo 'hello'", Context: "global"},
+							{Key: NewKeybinding(value), Command: "echo 'hello'", Context: "global"},
 						},
 					},
 				}
@@ -186,12 +238,12 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, value string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key:         Keybinding{"X"},
+						Key:         NewKeybinding("X"),
 						Description: "My Custom Commands",
 						Prompts: []CustomCommandPrompt{
 							{
 								Options: []CustomCommandMenuOption{
-									{Key: Keybinding{value}},
+									{Key: NewKeybinding(value)},
 								},
 							},
 						},
@@ -253,9 +305,9 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, value string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key: Keybinding{"X"},
+						Key: NewKeybinding("X"),
 						CommandMenu: []CustomCommand{
-							{Key: Keybinding{"1"}, Command: "echo 'hello'", Context: value},
+							{Key: NewKeybinding("1"), Command: "echo 'hello'", Context: value},
 						},
 					},
 				}
@@ -271,10 +323,10 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, _ string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key:         Keybinding{"X"},
+						Key:         NewKeybinding("X"),
 						Description: "My Custom Commands",
 						CommandMenu: []CustomCommand{
-							{Key: Keybinding{"1"}, Command: "echo 'hello'", Context: "global"},
+							{Key: NewKeybinding("1"), Command: "echo 'hello'", Context: "global"},
 						},
 					},
 				}
@@ -288,10 +340,10 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, _ string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key:     Keybinding{"X"},
+						Key:     NewKeybinding("X"),
 						Context: "global", // context is not allowed for submenus
 						CommandMenu: []CustomCommand{
-							{Key: Keybinding{"1"}, Command: "echo 'hello'", Context: "global"},
+							{Key: NewKeybinding("1"), Command: "echo 'hello'", Context: "global"},
 						},
 					},
 				}
@@ -305,10 +357,10 @@ func TestUserConfigValidate_enums(t *testing.T) {
 			setup: func(config *UserConfig, _ string) {
 				config.CustomCommands = []CustomCommand{
 					{
-						Key:         Keybinding{"X"},
+						Key:         NewKeybinding("X"),
 						LoadingText: "loading", // other properties are not allowed for submenus (using loadingText as an example)
 						CommandMenu: []CustomCommand{
-							{Key: Keybinding{"1"}, Command: "echo 'hello'", Context: "global"},
+							{Key: NewKeybinding("1"), Command: "echo 'hello'", Context: "global"},
 						},
 					},
 				}
@@ -336,6 +388,18 @@ func TestUserConfigValidate_enums(t *testing.T) {
 	}
 }
 
+func TestUserConfigValidate_keybindingErrorMessages(t *testing.T) {
+	config := GetDefaultConfig()
+	config.Keybinding.Universal.Quit = NewKeybinding("q", "invalid_key")
+	assert.ErrorContains(t, config.Validate(),
+		"Unrecognized key 'invalid_key' for keybinding 'Universal.Quit[1]'")
+
+	config = GetDefaultConfig()
+	config.Keybinding.Universal.JumpToBlock[1] = NewKeybinding("invalid_key")
+	assert.ErrorContains(t, config.Validate(),
+		"Unrecognized key 'invalid_key' for keybinding 'Universal.JumpToBlock[1][0]'")
+}
+
 func TestUserConfigValidate_spinnerFrames(t *testing.T) {
 	scenarios := []struct {
 		name   string
@@ -355,6 +419,34 @@ func TestUserConfigValidate_spinnerFrames(t *testing.T) {
 		t.Run(s.name, func(t *testing.T) {
 			config := GetDefaultConfig()
 			config.Gui.Spinner.Frames = s.frames
+			err := config.Validate()
+
+			if s.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestUserConfigValidate_skipHookPrefixes(t *testing.T) {
+	scenarios := []struct {
+		name     string
+		prefixes []string
+		valid    bool
+	}{
+		{name: "no prefixes", prefixes: []string{}, valid: true},
+		{name: "one prefix", prefixes: []string{"WIP"}, valid: true},
+		{name: "several prefixes", prefixes: []string{"WIP", "fixup!"}, valid: true},
+		{name: "empty prefix", prefixes: []string{""}, valid: false},
+		{name: "empty prefix among others", prefixes: []string{"WIP", ""}, valid: false},
+	}
+
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			config := GetDefaultConfig()
+			config.Git.SkipHookPrefixes = s.prefixes
 			err := config.Validate()
 
 			if s.valid {
@@ -415,6 +507,11 @@ func TestUserConfigValidate_diffRenderers(t *testing.T) {
 		{name: "stdinFilter with args", diffRenderer: DiffRendererConfig{Type: "stdinFilter", Command: "delta", Args: []string{"-x"}}, valid: false},
 		{name: "stdinFilter with a template", diffRenderer: DiffRendererConfig{Command: "delta --width={{width}}{{if gt .width 100}} --side-by-side{{end}}"}, valid: true},
 		{name: "stdinFilter with an unknown template variable", diffRenderer: DiffRendererConfig{Command: "delta --width={{.widht}}"}, valid: false},
+		{name: "builtin", diffRenderer: DiffRendererConfig{Type: "builtin"}, valid: true},
+		{name: "builtin with command", diffRenderer: DiffRendererConfig{Type: "builtin", Command: "delta"}, valid: false},
+		{name: "builtin with args", diffRenderer: DiffRendererConfig{Type: "builtin", Args: []string{"-x"}}, valid: false},
+		{name: "builtin with line numbers", diffRenderer: DiffRendererConfig{Type: "builtin", LineNumbers: true}, valid: true},
+		{name: "stdinFilter with line numbers", diffRenderer: DiffRendererConfig{Command: "delta", LineNumbers: true}, valid: false},
 		{name: "stdinFilter with a broken template", diffRenderer: DiffRendererConfig{Command: "delta {{if .width}}"}, valid: false},
 		{name: "external diff", diffRenderer: DiffRendererConfig{Type: "extDiff", Command: "difft"}, valid: true},
 		{name: "external diff without command", diffRenderer: DiffRendererConfig{Type: "extDiff"}, valid: true},
@@ -431,6 +528,68 @@ func TestUserConfigValidate_diffRenderers(t *testing.T) {
 		t.Run(s.name, func(t *testing.T) {
 			config := GetDefaultConfig()
 			config.Git.DiffRenderers = []DiffRendererConfig{s.diffRenderer}
+			err := config.Validate()
+
+			if s.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestUserConfigValidate_allBranchesLogs(t *testing.T) {
+	scenarios := []struct {
+		name  string
+		logs  []BranchLogConfig
+		valid bool
+	}{
+		{name: "one log", logs: []BranchLogConfig{{CustomLogCommand: "git log --all"}}, valid: true},
+		{name: "several logs", logs: []BranchLogConfig{{CustomLogCommand: "git log --all"}, {CustomLogCommand: "git log --all --oneline"}}, valid: true},
+		{name: "no logs", logs: []BranchLogConfig{}, valid: false},
+		{name: "log without command", logs: []BranchLogConfig{{CustomLogCommand: "git log --all"}, {}}, valid: true},
+		{name: "wrapLines with command", logs: []BranchLogConfig{{CustomLogCommand: "git log --all", WrapLines: lo.ToPtr(false)}}, valid: true},
+		{name: "wrapLines without command", logs: []BranchLogConfig{{WrapLines: lo.ToPtr(false)}}, valid: false},
+		{name: "firstParent without command", logs: []BranchLogConfig{{FirstParent: true}}, valid: true},
+		{name: "firstParent with command", logs: []BranchLogConfig{{CustomLogCommand: "git log --all", FirstParent: true}}, valid: false},
+	}
+
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			config := GetDefaultConfig()
+			config.Git.AllBranchesLogs = s.logs
+			err := config.Validate()
+
+			if s.valid {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestUserConfigValidate_branchLogs(t *testing.T) {
+	scenarios := []struct {
+		name  string
+		logs  []BranchLogConfig
+		valid bool
+	}{
+		{name: "one log", logs: []BranchLogConfig{{CustomLogCommand: "git log {{branchName}}"}}, valid: true},
+		{name: "several logs", logs: []BranchLogConfig{{CustomLogCommand: "git log {{branchName}}"}, {CustomLogCommand: "git log --oneline {{branchName}}"}}, valid: true},
+		{name: "no logs", logs: []BranchLogConfig{}, valid: false},
+		{name: "log without command", logs: []BranchLogConfig{{CustomLogCommand: "git log {{branchName}}"}, {}}, valid: true},
+		{name: "wrapLines with command", logs: []BranchLogConfig{{CustomLogCommand: "git log {{branchName}}", WrapLines: lo.ToPtr(false)}}, valid: true},
+		{name: "wrapLines without command", logs: []BranchLogConfig{{WrapLines: lo.ToPtr(false)}}, valid: false},
+		{name: "firstParent without command", logs: []BranchLogConfig{{FirstParent: true}}, valid: true},
+		{name: "firstParent with command", logs: []BranchLogConfig{{CustomLogCommand: "git log {{branchName}}", FirstParent: true}}, valid: false},
+	}
+
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			config := GetDefaultConfig()
+			config.Git.BranchLogs = s.logs
 			err := config.Validate()
 
 			if s.valid {

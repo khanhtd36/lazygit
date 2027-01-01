@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 
+	"github.com/jesseduffield/lazygit/pkg/gocui"
 	"github.com/rivo/uniseg"
 )
 
@@ -37,16 +38,18 @@ func NormalizeLinefeeds(str string) string {
 	return str
 }
 
+var specialCharsReplacer = strings.NewReplacer(
+	"\n", "\\n",
+	"\r", "\\r",
+	"\t", "\\t",
+	"\b", "\\b",
+	"\f", "\\f",
+	"\v", "\\v",
+)
+
 // EscapeSpecialChars - Replaces all special chars like \n with \\n
 func EscapeSpecialChars(str string) string {
-	return strings.NewReplacer(
-		"\n", "\\n",
-		"\r", "\\r",
-		"\t", "\\t",
-		"\b", "\\b",
-		"\f", "\\f",
-		"\v", "\\v",
-	).Replace(str)
+	return specialCharsReplacer.Replace(str)
 }
 
 func dropCR(data []byte) []byte {
@@ -109,11 +112,14 @@ const (
 	notInEscapeSequence escapeSequenceState = iota
 	afterEscapeChar
 	inCSISequence
+	inOSCSequence
+	afterEscapeCharInOSCSequence
 )
 
 // Recognizes ANSI escape sequences while iterating over the characters of a
-// string. Only CSI sequences (ESC [ ... final byte) are recognized; these are
-// the color and style codes that lazygit puts into view content.
+// string. It recognizes CSI sequences (ESC [ ... final byte), which are the
+// color and style codes that lazygit puts into view content, and OSC sequences
+// (ESC ] ... BEL or ESC \), which lazygit uses for hyperlinks.
 type escapeSequenceTracker struct {
 	state escapeSequenceState
 }
@@ -123,9 +129,12 @@ type escapeSequenceTracker struct {
 func (self *escapeSequenceTracker) consume(chr rune) bool {
 	switch self.state {
 	case afterEscapeChar:
-		if chr == '[' {
+		switch chr {
+		case '[':
 			self.state = inCSISequence
-		} else {
+		case ']':
+			self.state = inOSCSequence
+		default:
 			self.state = notInEscapeSequence
 		}
 		return true
@@ -136,6 +145,18 @@ func (self *escapeSequenceTracker) consume(chr rune) bool {
 			self.state = notInEscapeSequence
 		}
 		return true
+	case inOSCSequence:
+		switch chr {
+		case '\x07':
+			self.state = notInEscapeSequence
+		case '\x1b':
+			self.state = afterEscapeCharInOSCSequence
+		}
+		return true
+	case afterEscapeCharInOSCSequence:
+		// The backslash of the string terminator (ESC \)
+		self.state = notInEscapeSequence
+		return true
 	default:
 		if chr == '\x1b' {
 			self.state = afterEscapeChar
@@ -145,8 +166,9 @@ func (self *escapeSequenceTracker) consume(chr rune) bool {
 	}
 }
 
-// The width that the string takes up on screen, leaving out escape sequences
-func widthIgnoringEscapeSequences(s string) int {
+// WidthIgnoringEscapeSequences returns the width that the string takes up on screen,
+// leaving out escape sequences
+func WidthIgnoringEscapeSequences(s string) int {
 	tracker := escapeSequenceTracker{}
 	width := 0
 	for _, chr := range s {
@@ -164,7 +186,7 @@ func widthIgnoringEscapeSequences(s string) int {
 // If wrap is false, the text is returned as is.
 // Escape sequences stay in the wrapped lines, but don't count towards the
 // width, and a line is never broken inside one.
-// This code needs to behave the same as `gocui.lineWrap` does.
+// Lines are broken at the same places as in a view.
 func WrapViewLinesToWidth(wrap bool, editable bool, text string, width int, tabWidth int) ([]string, []int, []int) {
 	if !editable {
 		text = strings.TrimSuffix(text, "\n")
@@ -203,44 +225,19 @@ func WrapViewLinesToWidth(wrap bool, editable bool, text string, width int, tabW
 			originalLineIndices = append(originalLineIndices, originalLineIdx)
 		}
 
-		n := 0
 		offset := 0
-		lastWhitespaceIndex := -1
 		escapeSequences := escapeSequenceTracker{}
+		wrapper := gocui.NewLineWrapper(width, 0, func(end int, next int) {
+			appendWrappedLine(line[offset:end])
+			offset = next
+		})
 		for i, currChr := range line {
 			if escapeSequences.consume(currChr) {
 				continue
 			}
 
-			rw := uniseg.StringWidth(string(currChr))
-			n += rw
-
-			if n > width {
-				if currChr == ' ' {
-					appendWrappedLine(line[offset:i])
-					offset = i + 1
-					n = 0
-				} else if currChr == '-' {
-					appendWrappedLine(line[offset:i])
-					offset = i
-					n = rw
-				} else if lastWhitespaceIndex != -1 {
-					if line[lastWhitespaceIndex] == '-' {
-						appendWrappedLine(line[offset : lastWhitespaceIndex+1])
-					} else {
-						appendWrappedLine(line[offset:lastWhitespaceIndex])
-					}
-					offset = lastWhitespaceIndex + 1
-					n = widthIgnoringEscapeSequences(line[offset : i+1])
-				} else {
-					appendWrappedLine(line[offset:i])
-					offset = i
-					n = rw
-				}
-				lastWhitespaceIndex = -1
-			} else if currChr == ' ' || currChr == '-' {
-				lastWhitespaceIndex = i
-			}
+			chr := string(currChr)
+			wrapper.Add(i, chr, uniseg.StringWidth(chr))
 		}
 
 		appendWrappedLine(line[offset:])

@@ -85,6 +85,13 @@ func (self *TagsController) GetKeybindings(opts types.KeybindingsOpts) []*types.
 			DisplayOnScreen: true,
 		},
 		{
+			Keys:              opts.GetKeys(opts.Config.Branches.ToggleShowInGraph),
+			Handler:           self.withItems(self.toggleShowInGraph),
+			GetDisabledReason: self.require(self.itemRangeSelected()),
+			Description:       self.c.Tr.ToggleShowInGraph,
+			Tooltip:           self.c.Tr.ToggleShowInGraphTooltip,
+		},
+		{
 			Keys:              opts.GetKeys(opts.Config.Commits.ViewResetOptions),
 			Handler:           self.withItem(self.createResetMenu),
 			GetDisabledReason: self.require(self.singleItemSelected()),
@@ -109,23 +116,22 @@ func (self *TagsController) GetKeybindings(opts types.KeybindingsOpts) []*types.
 func (self *TagsController) GetOnRenderToMain() func() {
 	return func() {
 		self.c.Helpers().Diff.WithDiffModeCheck(func() {
-			var task types.UpdateTask
 			tag := self.context().GetSelected()
 			if tag == nil {
-				task = types.NewRenderStringTask("No tags")
-			} else {
-				cmdObj := self.c.Git().Branch.GetGraphCmdObj(tag.FullRefName())
-				prefix := self.getTagInfo(tag) + "\n\n---\n\n"
-				task = types.NewRunCommandTaskWithPrefix(cmdObj.GetCmd(), types.StaticPrefix(prefix))
+				self.c.RenderToMainViews(types.RefreshMainOpts{
+					Pair: self.c.MainViewPairs().Normal,
+					Main: &types.ViewUpdateOpts{
+						Title: "Tag",
+						Task:  types.NewRenderStringTask("No tags"),
+					},
+				})
+				return
 			}
 
-			self.c.RenderToMainViews(types.RefreshMainOpts{
-				Pair: self.c.MainViewPairs().Normal,
-				Main: &types.ViewUpdateOpts{
-					Title: "Tag",
-					Task:  task,
-				},
+			prefix := types.PrefixForWidth(func(width int) string {
+				return self.getTagInfo(tag) + "\n" + strings.Repeat("─", width) + "\n"
 			})
+			self.c.Helpers().BranchLog.RenderLog(tag, "Tag", prefix)
 		})
 	}
 }
@@ -399,6 +405,11 @@ func (self *TagsController) forcePullTagsPrompt() string {
 			"confirmKey": self.c.UserConfig().Keybinding.Universal.Confirm.String(),
 		},
 	)
+}
+
+func (self *TagsController) toggleShowInGraph(tags []*models.Tag) error {
+	self.c.Helpers().HandPickedRefs.Toggle(lo.Map(tags, func(tag *models.Tag, _ int) models.Ref { return tag }))
+	return nil
 }
 
 func (self *TagsController) createResetMenu(tag *models.Tag) error {

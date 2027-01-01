@@ -18,6 +18,12 @@ func (gui *Gui) Helpers() *helpers.Helpers {
 // in the keybinding menu: the earlier that the controller is attached to a context,
 // the lower in the list the keybindings will appear.
 func (gui *Gui) resetHelpersAndControllers() {
+	if gui.helpers != nil {
+		// The commits that a jump waits for in the repo that we leave won't
+		// arrive any more
+		gui.helpers.CommitJump.EndWaitingJump()
+	}
+
 	for _, context := range gui.Contexts().Flatten() {
 		context.ClearAllAttachedControllerFunctions()
 	}
@@ -54,15 +60,22 @@ func (gui *Gui) resetHelpersAndControllers() {
 	viewHelper := helpers.NewViewHelper(helperCommon, gui.State.Contexts)
 	customPatchHelper := helpers.NewCustomPatchHelper(helperCommon)
 	mergeConflictsHelper := helpers.NewMergeConflictsHelper(helperCommon)
-	searchHelper := helpers.NewSearchHelper(helperCommon)
+	// The refresh helper needs the search helper, so it is created after it
+	var refreshHelper *helpers.RefreshHelper
+	handPickedRefsHelper := helpers.NewHandPickedRefsHelper(helperCommon)
+	searchHelper := helpers.NewSearchHelper(helperCommon, func(context types.Context) bool {
+		return refreshHelper.HasMoreToLoad(context)
+	})
 
-	refreshHelper := helpers.NewRefreshHelper(
+	refreshHelper = helpers.NewRefreshHelper(
 		helperCommon,
 		refsHelper,
 		rebaseHelper,
 		mergeConflictsHelper,
 		worktreeHelper,
 		searchHelper,
+		helpers.NewCommitGraphHelper(helperCommon),
+		handPickedRefsHelper,
 	)
 	diffLineHelper := helpers.NewDiffLineHelper(helperCommon)
 	filesHelper := helpers.NewFilesHelper(helperCommon)
@@ -73,6 +86,7 @@ func (gui *Gui) resetHelpersAndControllers() {
 	)
 	bisectHelper := helpers.NewBisectHelper(helperCommon)
 	windowHelper := helpers.NewWindowHelper(helperCommon, viewHelper)
+	confirmationHelper := helpers.NewConfirmationHelper(helperCommon)
 	modeHelper := helpers.NewModeHelper(
 		helperCommon,
 		diffHelper,
@@ -86,6 +100,14 @@ func (gui *Gui) resetHelpersAndControllers() {
 		func() *status.StatusManager { return gui.statusManager },
 		modeHelper,
 	)
+	commitJumpHelper := helpers.NewCommitJumpHelper(helperCommon, refreshHelper, diffLineHelper, appStatusHelper,
+		mergeConflictsHelper)
+	subCommitsHelper := helpers.NewSubCommitsHelper(helperCommon, refreshHelper)
+	lineOriginHelper := helpers.NewLineOriginHelper(helperCommon, commitJumpHelper, subCommitsHelper)
+	conflictOriginHelper := helpers.NewConflictOriginHelper(helperCommon, lineOriginHelper, commitJumpHelper,
+		subCommitsHelper)
+	requestsHelper := helpers.NewRequestsHelper(
+		helperCommon, lineOriginHelper, reposHelper, diffHelper, modeHelper, windowHelper)
 
 	gui.helpers = &helpers.Helpers{
 		Refs:            refsHelper,
@@ -97,6 +119,7 @@ func (gui *Gui) resetHelpersAndControllers() {
 		WorkingTree:     helpers.NewWorkingTreeHelper(helperCommon, refsHelper, commitsHelper, gpgHelper, rebaseHelper),
 		Tags:            helpers.NewTagsHelper(helperCommon, commitsHelper, gpgHelper),
 		BranchesHelper:  helpers.NewBranchesHelper(helperCommon, worktreeHelper),
+		BranchLog:       helpers.NewBranchLogHelper(helperCommon),
 		GPG:             helpers.NewGpgHelper(helperCommon),
 		MergeAndRebase:  rebaseHelper,
 		MergeConflicts:  mergeConflictsHelper,
@@ -109,25 +132,32 @@ func (gui *Gui) resetHelpersAndControllers() {
 		Snake:           helpers.NewSnakeHelper(helperCommon),
 		Diff:            diffHelper,
 		DiffLine:        diffLineHelper,
+		CommitJump:      commitJumpHelper,
+		LineOrigin:      lineOriginHelper,
+		ConflictOrigin:  conflictOriginHelper,
+		Requests:        requestsHelper,
 		Repos:           reposHelper,
 		RecordDirectory: recordDirectoryHelper,
-		Update:          helpers.NewUpdateHelper(helperCommon, gui.Updater),
+		Update:          helpers.NewUpdateHelper(helperCommon, gui.Updater, gui.waitForIntro.Wait),
 		Window:          windowHelper,
 		View:            viewHelper,
 		Refresh:         refreshHelper,
-		Confirmation:    helpers.NewConfirmationHelper(helperCommon),
+		Confirmation:    confirmationHelper,
 		Mode:            modeHelper,
 		AppStatus:       appStatusHelper,
 		InlineStatus:    helpers.NewInlineStatusHelper(helperCommon, windowHelper),
+		SidePanelResize: helpers.NewSidePanelResizeHelper(helperCommon, windowHelper, confirmationHelper),
 		WindowArrangement: helpers.NewWindowArrangementHelper(
 			gui.c,
 			windowHelper,
 			modeHelper,
 			appStatusHelper,
 		),
-		Search:     searchHelper,
-		Worktree:   worktreeHelper,
-		SubCommits: helpers.NewSubCommitsHelper(helperCommon, refreshHelper),
+		Search:               searchHelper,
+		Worktree:             worktreeHelper,
+		SubCommits:           subCommitsHelper,
+		CommitMessageOverlay: helpers.NewCommitMessageOverlayHelper(helperCommon),
+		HandPickedRefs:       handPickedRefsHelper,
 	}
 
 	gui.CustomCommandsClient = custom_commands.NewClient(
@@ -173,6 +203,7 @@ func (gui *Gui) resetHelpersAndControllers() {
 	contextLinesController := controllers.NewContextLinesController(common)
 	renameSimilarityThresholdController := controllers.NewRenameSimilarityThresholdController(common)
 	verticalScrollControllerFactory := controllers.NewVerticalScrollControllerFactory(common)
+	horizontalScrollControllerFactory := controllers.NewHorizontalScrollControllerFactory(common)
 
 	branchesController := controllers.NewBranchesController(common, syncController.PushBranch, syncController.PullBranch)
 	gitFlowController := controllers.NewGitFlowController(common)
@@ -186,6 +217,7 @@ func (gui *Gui) resetHelpersAndControllers() {
 	statusController := controllers.NewStatusController(common)
 	commandLogController := controllers.NewCommandLogController(common)
 	confirmationController := controllers.NewConfirmationController(common)
+	commitMessageOverlayController := controllers.NewCommitMessageOverlayController(common)
 	promptController := controllers.NewPromptController(common)
 	suggestionsController := controllers.NewSuggestionsController(common)
 	jumpToSideWindowController := controllers.NewJumpToSideWindowController(common, gui.handleNextTab)
@@ -267,6 +299,17 @@ func (gui *Gui) resetHelpersAndControllers() {
 		controllers.AttachControllers(context, controllers.NewBasicCommitsController(common, context))
 	}
 
+	for _, context := range []types.Context{
+		gui.State.Contexts.LocalCommits,
+		gui.State.Contexts.SubCommits,
+		gui.State.Contexts.Files,
+		gui.State.Contexts.MergeConflicts,
+		gui.State.Contexts.Normal,
+		gui.State.Contexts.NormalSecondary,
+	} {
+		controllers.AttachControllers(context, controllers.NewJumpHistoryController(common, context))
+	}
+
 	controllers.AttachControllers(gui.State.Contexts.ReflogCommits,
 		reflogCommitsController,
 	)
@@ -278,16 +321,19 @@ func (gui *Gui) resetHelpersAndControllers() {
 	// TODO: add scroll controllers for main panels (need to bring some more functionality across for that e.g. reading more from the currently displayed git command)
 	controllers.AttachControllers(gui.State.Contexts.MergeConflicts,
 		mergeConflictsController,
+		horizontalScrollControllerFactory.Create(gui.State.Contexts.MergeConflicts),
 	)
 
 	controllers.AttachControllers(gui.State.Contexts.Normal,
 		mainViewController,
 		verticalScrollControllerFactory.Create(gui.State.Contexts.Normal),
+		horizontalScrollControllerFactory.Create(gui.State.Contexts.Normal),
 	)
 
 	controllers.AttachControllers(gui.State.Contexts.NormalSecondary,
 		secondaryViewController,
 		verticalScrollControllerFactory.Create(gui.State.Contexts.NormalSecondary),
+		horizontalScrollControllerFactory.Create(gui.State.Contexts.NormalSecondary),
 	)
 
 	controllers.AttachControllers(gui.State.Contexts.Files,
@@ -341,6 +387,7 @@ func (gui *Gui) resetHelpersAndControllers() {
 	controllers.AttachControllers(gui.State.Contexts.Menu,
 		menuController,
 		menuListController,
+		horizontalScrollControllerFactory.Create(gui.State.Contexts.Menu),
 	)
 
 	controllers.AttachControllers(gui.State.Contexts.CommitMessage,
@@ -366,6 +413,11 @@ func (gui *Gui) resetHelpersAndControllers() {
 
 	controllers.AttachControllers(gui.State.Contexts.Confirmation,
 		confirmationController,
+	)
+
+	controllers.AttachControllers(gui.State.Contexts.CommitMessageOverlay,
+		commitMessageOverlayController,
+		horizontalScrollControllerFactory.Create(gui.State.Contexts.CommitMessageOverlay),
 	)
 
 	controllers.AttachControllers(gui.State.Contexts.Prompt,
@@ -399,7 +451,10 @@ func (gui *Gui) resetHelpersAndControllers() {
 			// already attached above, next to the menu controller that delegates to it
 			continue
 		}
-		controllers.AttachControllers(context, listControllerFactory.Create(context))
+		controllers.AttachControllers(context,
+			listControllerFactory.Create(context),
+			horizontalScrollControllerFactory.Create(context),
+		)
 	}
 }
 

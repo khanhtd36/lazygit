@@ -1,6 +1,8 @@
 package types
 
 import (
+	"slices"
+
 	"github.com/jesseduffield/lazygit/pkg/commands"
 	"github.com/jesseduffield/lazygit/pkg/commands/git_commands"
 	"github.com/jesseduffield/lazygit/pkg/commands/models"
@@ -24,6 +26,7 @@ type ContextCommon struct {
 
 type IGuiCommon interface {
 	IPopupHandler
+	IWaitingStatus
 
 	LogAction(action string)
 	LogCommand(cmdStr string, isCommandLine bool)
@@ -95,9 +98,10 @@ type IGuiCommon interface {
 	ContextForKey(key ContextKey) Context
 
 	GetConfig() config.AppConfigurer
-	GetAppState() *config.AppState
-	SaveAppState() error
-	SaveAppStateAndLogError()
+	// Reads state.yml. If it can't be read, logs the error and returns the defaults.
+	ReadAppState() *config.AppState
+	// Calls update to change state.yml, and logs any error.
+	UpdateAppState(update func(state *config.AppState))
 
 	// Runs the given function on the UI thread (this is for things like showing a popup asking a user for input).
 	// Only necessary to call if you're not already on the UI thread i.e. you're inside a goroutine.
@@ -123,12 +127,6 @@ type IGuiCommon interface {
 	// For example, you may want a view's line to be focused only after that view is
 	// resized, if in accordion mode.
 	AfterLayout(f func() error)
-
-	// Wraps a function, attaching the given operation to the given item while
-	// the function is executing, and also causes the given context to be
-	// redrawn periodically. This allows the operation to be visualized with a
-	// spinning loader animation (e.g. when a branch is being pushed).
-	WithInlineStatus(item HasUrn, operation ItemOperation, contextKey ContextKey, f func(gocui.Task) error) error
 
 	// returns the gocui Gui struct. There is a good chance you don't actually want to use
 	// this struct and instead want to use another method above
@@ -178,13 +176,48 @@ type IPopupHandler interface {
 	ConfirmIf(condition bool, opts ConfirmOpts) error
 	// Shows a popup prompting the user for input.
 	Prompt(opts PromptOpts)
-	WithWaitingStatus(message string, f func(gocui.Task) error) error
-	WithWaitingStatusBlockingInput(opts WaitingStatusOpts, f func(gocui.Task) error) error
 	Menu(opts CreateMenuOptions) error
 	Toast(message string)
 	ErrorToast(message string)
 	SetToastFunc(func(string, ToastKind))
 	GetPromptInput() string
+}
+
+type IWaitingStatus interface {
+	// WithWaitingStatus wraps a function and shows a waiting status while the
+	// function is still executing. The function runs on a worker and counts as
+	// lazygit being busy, so lazygit refuses to switch repos until it returns.
+	// The background routines pause in the meantime, so that they don't refresh
+	// from an intermediate state of the operation.
+	WithWaitingStatus(message string, f func(gocui.Task) error) error
+
+	// WithBackgroundWaitingStatus shows a waiting status while f runs on a worker.
+	// Unlike WithWaitingStatus, it doesn't count as lazygit being busy, and it
+	// doesn't pause the background routines. Use it for work that has nothing to
+	// do with the repo, e.g. downloading an update, so that the user can keep
+	// working and even switch repos in the meantime.
+	WithBackgroundWaitingStatus(message string, f func() error) error
+
+	// WithWaitingStatusBlockingInput is like WithWaitingStatus, but it also blocks
+	// keyboard input for the whole duration of the operation: keys the user presses
+	// while it runs are buffered and replayed against the post-operation state (see
+	// gocui.BeginBlockingEvents). Use it for operations whose following keypress
+	// depends on the state they produce, e.g. ones that manipulate an in-progress
+	// rebase or otherwise rewrite commits, where a racing keypress would target the
+	// wrong commit or todo.
+	//
+	// Must be called on the UI thread, so that no keypress can slip through
+	// before input is blocked.
+	WithWaitingStatusBlockingInput(opts WaitingStatusOpts, f func(gocui.Task) error) error
+
+	// Wraps a function, attaching the given operation to the given item while
+	// the function is executing, and also causes the given context to be
+	// redrawn periodically. This allows the operation to be visualized with a
+	// spinning loader animation (e.g. when a branch is being pushed).
+	//
+	// Like WithWaitingStatus, the function runs on a worker and counts as
+	// lazygit being busy, and the background routines pause until it returns.
+	WithInlineStatus(item HasUrn, operation ItemOperation, contextKey ContextKey, f func(gocui.Task) error) error
 }
 
 type WaitingStatusOpts struct {
@@ -217,11 +250,22 @@ type CreateMenuOptions struct {
 	ColumnAlignment            []utils.Alignment
 	AllowFilteringKeybindings  bool
 	KeepConflictingKeybindings bool // if true, the keybindings that match essential bindings such as confirm or return will not be removed from menu items
+	// Keys that close the menu like cancelling does, in addition to the ones
+	// configured for that. In a menu that filters as you type, the printable ones
+	// among them stop closing it once the user starts typing a filter, because
+	// from then on they are filter text.
+	CloseKeys []gocui.Key
 	// if true, the menu has a filter row of its own and filters its items as the
 	// user types, instead of being filtered through the search prompt. Only for
 	// menus whose items don't have keybindings of their own, because those keys
 	// would clash with typing.
 	FilterAsYouType bool
+	// Called on the UI thread right before the menu is created; if it returns
+	// true, the menu isn't created. For menus that lazygit opens on its own,
+	// to check whether they would get in the user's way by then.
+	Skip func() bool
+	// The index of the item that is selected when the menu opens
+	SelectedIdx int
 }
 
 type CreatePopupPanelOpts struct {
@@ -358,6 +402,16 @@ func (self *MenuItem) ID() string {
 	return self.Label
 }
 
+// HandPickedRefs are the sorted full names of the refs whose commits the user
+// picked for the commits panel to show (see HandPickedRefsHelper)
+type HandPickedRefs []string
+
+// Includes returns whether the user picked ref
+func (self HandPickedRefs) Includes(ref models.Ref) bool {
+	_, found := slices.BinarySearch(self, ref.FullRefName())
+	return found
+}
+
 type Model struct {
 	CommitFiles     []*models.CommitFile
 	Files           []*models.File
@@ -380,15 +434,29 @@ type Model struct {
 	// one and the same
 	ReflogCommits []*models.Commit
 
+	// The commits of Commits that git log returned, with what the next
+	// refresh needs to reuse them; nil if it can't
+	CommitLog *git_commands.CommitLog
+	// The same for SubCommits
+	SubCommitLog *git_commands.CommitLog
+
 	BisectInfo                          *git_commands.BisectInfo
 	WorkingTreeStateAtLastCommitRefresh models.WorkingTreeState
 	CommitsWereFilteredAtLastRefresh    bool
 	RemoteBranches                      []*models.RemoteBranch
 	Tags                                []*models.Tag
 
+	// The state of the working tree at the time of the last refresh, whatever
+	// its scope was. This is for rendering; to find out what state an operation
+	// has left the working tree in, call Git().Status.WorkingTreeState().
+	WorkingTreeState models.WorkingTreeState
+
 	// Name of the currently checked out branch. This will be set even when
 	// we're on a detached head because we're rebasing or bisecting.
 	CheckedOutBranch string
+
+	// The list is replaced when it changes, never modified
+	HandPickedRefs HandPickedRefs
 
 	MainBranches *git_commands.MainBranches
 
@@ -399,7 +467,6 @@ type Model struct {
 
 type Mutexes struct {
 	SubprocessMutex deadlock.Mutex
-	PtyMutex        deadlock.Mutex
 }
 
 // A long-running operation associated with an item. For example, we'll show
@@ -435,11 +502,11 @@ type IStateAccessor interface {
 	GetRepoPathStack() *utils.Stack[RepoLocation]
 	GetRepoState() IRepoStateAccessor
 	GetDiffRendererConfigManager() *config.DiffRendererConfigManager
-	// tells us whether we're currently updating lazygit
-	GetUpdating() bool
-	SetUpdating(bool)
+	GetDiffOptionsManager() *config.DiffOptionsManager
 	GetShowExtrasWindow() bool
 	SetShowExtrasWindow(bool)
+	GetSidePanelSizes() map[config.SidePanelLayout][]config.SidePanelSize
+	SetSidePanelSizes(map[config.SidePanelLayout][]config.SidePanelSize)
 	GetRetainOriginalDir() bool
 	SetRetainOriginalDir(bool)
 	GetItemOperation(item HasUrn) ItemOperation
@@ -467,8 +534,11 @@ type IRepoStateAccessor interface {
 	GetSearchState() *SearchState
 	SetMainPanes(MainPanes)
 	GetMainPanes() MainPanes
+	GetMainViewLogs() *MainViewLogs
 	GetMergeOrRebaseStartedInLazygit() bool
 	SetMergeOrRebaseStartedInLazygit(bool)
+	GetCommitGraphOffered() bool
+	SetCommitGraphOffered(bool)
 }
 
 // startup stages so we don't need to load everything at once
@@ -491,16 +561,27 @@ const (
 	SCREEN_FULL
 )
 
+func ParseScreenMode(screenModeArg string) ScreenMode {
+	switch screenModeArg {
+	case "half":
+		return SCREEN_HALF
+	case "full":
+		return SCREEN_FULL
+	default:
+		return SCREEN_NORMAL
+	}
+}
+
 // Returning this error from a handler quits lazygit like gocui.ErrQuit does,
 // and then prints the message in the terminal.
 type ErrQuitWithMessage struct {
 	Message string
 }
 
-func (e ErrQuitWithMessage) Error() string {
+func (e *ErrQuitWithMessage) Error() string {
 	return e.Message
 }
 
-func (e ErrQuitWithMessage) Unwrap() error {
+func (e *ErrQuitWithMessage) Unwrap() error {
 	return gocui.ErrQuit
 }

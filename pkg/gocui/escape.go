@@ -68,6 +68,14 @@ type (
 	fontEffect  int
 )
 
+const wrapIndentOSCNumber = "1718"
+
+// WrapIndentMark is an escape sequence that can be written to a view that wraps its
+// lines. If the line that it is in has to wrap, its continuation is indented to the
+// column where the mark is. This is useful for a line that starts with a column of its
+// own, such as a line number. Only our views understand it; terminals ignore it.
+const WrapIndentMark = "\x1b]" + wrapIndentOSCNumber + ";\x1b\\"
+
 type instruction interface{ isInstruction() }
 
 type eraseInLineFromCursor struct{}
@@ -88,6 +96,12 @@ func (self cursorDown) isInstruction() {}
 type cursorForward struct{ n int }
 
 func (self cursorForward) isInstruction() {}
+
+// setWrapIndent asks the view to remember the cursor's column as the wrap indent of the
+// current line. Emitted for a WrapIndentMark.
+type setWrapIndent struct{}
+
+func (self setWrapIndent) isInstruction() {}
 
 type noInstruction struct{}
 
@@ -169,7 +183,7 @@ func (ei *escapeInterpreter) reset() {
 	ei.state = stateNone
 	ei.curFgColor = ColorDefault
 	ei.curBgColor = ColorDefault
-	ei.csiParam = nil
+	ei.csiParam = ei.csiParam[:0]
 }
 
 // resetScreenCursor returns the screen-cursor tracking to the top of the
@@ -259,7 +273,7 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 	// much better than leaking the accumulated garbage into the view.
 	if len(ei.csiParam) > 20 || (len(ei.csiParam) > 0 && len(ei.csiParam[len(ei.csiParam)-1]) > 255) {
 		ei.state = stateCSIDiscard
-		ei.csiParam = nil
+		ei.csiParam = ei.csiParam[:0]
 		return true, nil
 	}
 
@@ -330,12 +344,12 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 			// one we don't implement; consume the rest until the final
 			// byte.
 			ei.state = stateCSIDiscard
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case len(ch) == 1 && ch[0] >= 0x40 && ch[0] <= 0x7E:
 			// Valid CSI final byte we don't implement — swallow.
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		default:
 			return false, errCSIParseError
@@ -362,7 +376,7 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 				ei.curFgColor, ei.curBgColor = savedFg, savedBg
 			}
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case characterEquals(ch, 'K'):
 			p := 0
@@ -381,7 +395,7 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 			}
 
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case characterEquals(ch, 'H'), characterEquals(ch, 'f'),
 			characterEquals(ch, 'd'):
@@ -402,7 +416,7 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 				ei.emitCursorAdvance(targetRow - ei.screenRow)
 			}
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case characterEquals(ch, 'B'), characterEquals(ch, 'E'):
 			// CUD / CNL — relative row advance by N. CNL also resets
@@ -410,7 +424,7 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 			// equivalent for our purposes.
 			ei.emitCursorAdvance(ei.firstParamOrDefault(1))
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case characterEquals(ch, 'C'):
 			// CUF — cursor forward N. Emit space cells so the gap
@@ -418,20 +432,20 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 			// notifyCellsWritten as those spaces are emitted.)
 			ei.instruction = cursorForward{n: ei.firstParamOrDefault(1)}
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case len(ch) == 1 && ch[0] >= 0x20 && ch[0] <= 0x2F:
 			// CSI intermediate byte after params. The final byte will
 			// have a semantic we don't implement (e.g. `[0 q` =
 			// DECSCUSR); consume everything until it arrives.
 			ei.state = stateCSIDiscard
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		case len(ch) == 1 && ch[0] >= 0x40 && ch[0] <= 0x7E:
 			// Valid CSI final byte we don't implement — swallow the
 			// whole sequence rather than printing it as text.
 			ei.state = stateNone
-			ei.csiParam = nil
+			ei.csiParam = ei.csiParam[:0]
 			return true, nil
 		default:
 			return false, errCSIParseError
@@ -460,6 +474,9 @@ func (ei *escapeInterpreter) parseOne(ch []byte) (isEscape bool, err error) {
 			case "1717":
 				ei.orphanUnconsumedMetadata()
 				ei.state = stateOSCMetadata
+			case wrapIndentOSCNumber:
+				ei.instruction = setWrapIndent{}
+				ei.state = stateOSCSkipUnknown
 			default:
 				ei.state = stateOSCSkipUnknown
 			}

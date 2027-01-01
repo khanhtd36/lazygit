@@ -3,6 +3,28 @@
   "$id": "https://github.com/jesseduffield/lazygit/pkg/config/user-config",
   "$ref": "#/$defs/UserConfig",
   "$defs": {
+    "BranchLogConfig": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "A name for the log, shown in the title of the main view."
+        },
+        "customLogCommand": {
+          "type": "string",
+          "description": "The command that prints the log. In git.branchLogs, '{{branchName}}' stands for the selected branch, remote branch or tag. Without a command, lazygit shows the log itself, with the commit graph of the commits panel."
+        },
+        "wrapLines": {
+          "type": "boolean",
+          "description": "Whether long lines of the log wrap. Turn this off for a log with a graph, because a line that wraps breaks up the graph. Only for a customLogCommand; the lines of lazygit's own log never wrap. Default: true"
+        },
+        "firstParent": {
+          "type": "boolean",
+          "description": "If true, lazygit's own log follows only the first parent of each merge commit, as git log --first-parent does. In the log of a branch that other branches were merged into, it shows the merge commits, but not the commits that they brought in. Not for a customLogCommand."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
     "ColorPatterns": {
       "additionalProperties": {
         "type": "string"
@@ -328,9 +350,10 @@
           "enum": [
             "stdinFilter",
             "extDiff",
-            "rawGit"
+            "rawGit",
+            "builtin"
           ],
-          "description": "The type of diff renderer. One of: 'stdinFilter' (default) | 'extDiff' | 'rawGit'"
+          "description": "The type of diff renderer. One of: 'stdinFilter' (default) | 'extDiff' | 'rawGit' | 'builtin'"
         },
         "name": {
           "type": "string",
@@ -346,7 +369,7 @@
         },
         "command": {
           "type": "string",
-          "description": "The command to use for rendering diffs. This is either a stdinFilter or an external diff command, depending on the type field; not applicable if the type is 'rawGit'.\ne.g.\ndiff-so-fancy\ndelta --dark --paging=never\nydiff -p cat\ndifft --color=always",
+          "description": "The command to use for rendering diffs. This is either a stdinFilter or an external diff command, depending on the type field; not applicable if the type is 'rawGit' or 'builtin'.\ne.g.\ndiff-so-fancy\ndelta --dark --paging=never\nydiff -p cat\ndifft --color=always",
           "examples": [
             "delta --dark --paging=never",
             "diff-so-fancy",
@@ -360,6 +383,10 @@
           },
           "type": "array",
           "description": "Extra arguments (array of strings) passed to the git command. Only applicable if the type is 'rawGit'."
+        },
+        "lineNumbers": {
+          "type": "boolean",
+          "description": "Whether to show line numbers next to the lines of the diff. Only applicable if the type is 'builtin'."
         }
       },
       "additionalProperties": false,
@@ -372,7 +399,7 @@
             "$ref": "#/$defs/DiffRendererConfig"
           },
           "type": "array",
-          "description": "Array of diff renderers. Each entry has the following format:\n\n  # The type of diff renderer. One of: 'stdinFilter' (default) | 'extDiff'\n  # | 'rawGit'\n  type: \"stdinFilter\"\n\n  # A name for the diff renderer, shown in the notification when cycling\n  # renderers. If not set, the name is derived from the first word of the\n  # renderer command.\n  name: \"\"\n\n  # Value of the --color arg in the git diff command. Only used for type\n  # 'stdinFilter'. Some renderers want this to be set to 'always' and some\n  # want it set to 'never'.\n  colorArg: \"always\"\n\n  # The command to use for rendering diffs. This is either a stdinFilter or\n  # an external diff command, depending on the type field; not applicable if\n  # the type is 'rawGit'.\n  # e.g.\n  # diff-so-fancy\n  # delta --dark --paging=never\n  # ydiff -p cat\n  # difft --color=always\n  command: \"\"\n\n  # Extra arguments (array of strings) passed to the git command. Only\n  # applicable if the type is 'rawGit'.\n  args: []\n\nSee https://github.com/jesseduffield/lazygit/blob/master/docs/Custom_DiffRenderers.md for more information."
+          "description": "Array of diff renderers. If it is empty, lazygit uses its builtin renderer. Each entry has the following format:\n\n  # The type of diff renderer. One of: 'stdinFilter' (default) | 'extDiff'\n  # | 'rawGit' | 'builtin'\n  type: \"stdinFilter\"\n\n  # A name for the diff renderer, shown in the notification when cycling\n  # renderers. If not set, the name is derived from the first word of the\n  # renderer command.\n  name: \"\"\n\n  # Value of the --color arg in the git diff command. Only used for type\n  # 'stdinFilter'. Some renderers want this to be set to 'always' and some\n  # want it set to 'never'.\n  colorArg: \"always\"\n\n  # The command to use for rendering diffs. This is either a stdinFilter or\n  # an external diff command, depending on the type field; not applicable if\n  # the type is 'rawGit' or 'builtin'.\n  # e.g.\n  # diff-so-fancy\n  # delta --dark --paging=never\n  # ydiff -p cat\n  # difft --color=always\n  command: \"\"\n\n  # Extra arguments (array of strings) passed to the git command. Only\n  # applicable if the type is 'rawGit'.\n  args: []\n\n  # Whether to show line numbers next to the lines of the diff. Only\n  # applicable if the type is 'builtin'.\n  lineNumbers: false\n\nSee https://github.com/jesseduffield/lazygit/blob/master/docs/Custom_DiffRenderers.md for more information."
         },
         "commit": {
           "$ref": "#/$defs/CommitConfig",
@@ -394,10 +421,16 @@
             "main"
           ]
         },
-        "skipHookPrefix": {
-          "type": "string",
-          "description": "Prefix to use when skipping hooks. E.g. if set to 'WIP', then pre-commit hooks will be skipped when the commit message starts with 'WIP'",
-          "default": "WIP"
+        "skipHookPrefixes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Prefixes to use when skipping hooks. E.g. if set to ['WIP'], then pre-commit hooks will be skipped when the commit message starts with 'WIP'. The first entry in the array will be used for the \"Commit changes without pre-commit hook\" command.",
+          "default": [
+            "WIP"
+          ]
         },
         "autoFetch": {
           "type": "boolean",
@@ -434,19 +467,24 @@
           "description": "If true, lazygit will automatically stage files that used to have merge conflicts but no longer do; and it will also ask you if you want to continue a merge or rebase if you've resolved all conflicts. If false, it won't do either of these things.",
           "default": true
         },
-        "branchLogCmd": {
-          "type": "string",
-          "description": "Command used when displaying the current branch git log in the main window",
-          "default": "git log --graph --color=always --abbrev-commit --decorate --date=relative --pretty=medium {{branchName}} --"
-        },
-        "allBranchesLogCmds": {
+        "branchLogs": {
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/BranchLogConfig"
           },
           "type": "array",
-          "description": "Commands used to display git log of all branches in the main window, they will be cycled in order of appearance (array of strings)",
+          "description": "The logs that the main window shows for the branch, remote branch or tag that is selected in its panel. With more than one, `|` and `\\` cycle through them. Each entry has the following format:\n\n  # A name for the log, shown in the title of the main view.\n  name: \"\"\n\n  # The command that prints the log. In git.branchLogs, '{{branchName}}'\n  # stands for the selected branch, remote branch or tag. Without a\n  # command, lazygit shows the log itself, with the commit graph of the\n  # commits panel.\n  customLogCommand: \"\"\n\n  # Whether long lines of the log wrap. Turn this off for a log with a\n  # graph, because a line that wraps breaks up the graph. Only for a\n  # customLogCommand; the lines of lazygit's own log never wrap.\n  wrapLines: true\n\n  # If true, lazygit's own log follows only the first parent of each\n  # merge commit, as git log --first-parent does. In the log of a branch\n  # that other branches were merged into, it shows the merge commits, but\n  # not the commits that they brought in. Not for a customLogCommand.\n  firstParent: false",
           "default": [
-            "git log --graph --all --color=always --abbrev-commit --decorate --date=relative  --pretty=medium"
+            {}
+          ]
+        },
+        "allBranchesLogs": {
+          "items": {
+            "$ref": "#/$defs/BranchLogConfig"
+          },
+          "type": "array",
+          "description": "The logs of all branches that the status panel shows in the main window; they are cycled in order of appearance. The entries have the same format as those of branchLogs.",
+          "default": [
+            {}
           ]
         },
         "ignoreWhitespaceInDiffView": {
@@ -456,7 +494,7 @@
         },
         "diffContextSize": {
           "type": "integer",
-          "description": "The number of lines of context to show around each diff hunk. Can be changed from within Lazygit with the `{` and `}` keys.",
+          "description": "The number of lines of context to show around each diff hunk. Can be changed from within Lazygit with the `{` and `}` keys. The `\u0026` key toggles between this and showing whole files.",
           "default": 3
         },
         "renameSimilarityThreshold": {
@@ -527,7 +565,7 @@
         },
         "truncateCopiedCommitHashesTo": {
           "type": "integer",
-          "description": "When copying commit hashes to the clipboard, truncate them to this length. Set to 40 to disable truncation.",
+          "description": "When copying commit hashes to the clipboard, truncate them to this length. Set to 0 to disable truncation.",
           "default": 12
         }
       },
@@ -607,7 +645,7 @@
           "type": "number",
           "maximum": 1,
           "minimum": 0,
-          "description": "Fraction of the total screen width to use for the left side section. You may want to pick a small number (e.g. 0.2) if you're using a narrow screen, so that you can see more of the main section.\nNumber from 0 to 1.0.",
+          "description": "Deprecated: drag the boundary between the side panels and the main view with the mouse instead.\nUntil you do that, this is the fraction of the screen width (or of its height in portrait mode) that the side panels take up.",
           "default": 0.3333
         },
         "expandFocusedSidePanel": {
@@ -690,9 +728,11 @@
             "nl",
             "ja",
             "ko",
-            "ru"
+            "ru",
+            "pt",
+            "es"
           ],
-          "description": "One of 'auto' (default) | 'en' | 'zh-CN' | 'zh-TW' | 'pl' | 'nl' | 'ja' | 'ko' | 'ru' | 'pt'",
+          "description": "One of 'auto' (default) | 'en' | 'zh-CN' | 'zh-TW' | 'pl' | 'nl' | 'ja' | 'ko' | 'ru' | 'pt' | 'es'",
           "default": "auto"
         },
         "timeFormat": {
@@ -1182,6 +1222,11 @@
           "description": "If true, show the number of lines changed per file in the Files view",
           "default": false
         },
+        "separateStagedAndUnstagedFiles": {
+          "type": "boolean",
+          "description": "If true, the Files view shows the files with unstaged changes and the files with staged changes in two separate sections. A file that has both appears in both sections.\nThe main view then shows only the changes of the selected row's section, so 'splitDiff' doesn't apply to the Files view.",
+          "default": true
+        },
         "showRandomTip": {
           "type": "boolean",
           "description": "If true, show a random tip in the command log when Lazygit starts",
@@ -1228,7 +1273,7 @@
             "classic",
             "detailed"
           ],
-          "description": "How the commit graph is drawn.\nOne of: 'auto' (default) | 'classic' | 'detailed'\n'detailed' connects the lines to the commit circles, and shows exactly where branches fork off and merge. It draws the graph with the git branch drawing symbols (U+F5D0 to U+F60D), so it needs a terminal that draws these itself: kitty, Ghostty, WezTerm (nightly builds), Contour, or VS Code's terminal with GPU acceleration. Other terminals need a font that contains them, such as https://github.com/rbong/flog-symbols.\n'auto' uses 'detailed' if lazygit recognizes the terminal as one that draws these symbols (kitty and Ghostty), and 'classic' otherwise.",
+          "description": "How the commit graph is drawn.\nOne of: 'auto' (default) | 'classic' | 'detailed'\n'detailed' connects the lines to the commit circles, and shows exactly where branches fork off and merge. It draws the graph with the git branch drawing symbols (U+F5D0 to U+F60D), so it needs a terminal that draws these itself: kitty, Ghostty, Rex, WezTerm (nightly builds), Contour, or VS Code's terminal with GPU acceleration. Other terminals need a font that contains them, such as https://github.com/rbong/flog-symbols.\n'auto' uses 'detailed' if lazygit recognizes the terminal as one that draws these symbols (kitty, Ghostty and Rex), and 'classic' otherwise.",
           "default": "auto"
         },
         "commitAuthorShortLength": {
@@ -1688,6 +1733,20 @@
             }
           ],
           "default": "s"
+        },
+        "toggleShowInGraph": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "e"
         }
       },
       "additionalProperties": false,
@@ -2540,6 +2599,34 @@
             }
           ],
           "default": "E"
+        },
+        "showOriginOfLine": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "\u003center\u003e"
+        },
+        "findMatchingDiffLine": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "M"
         }
       },
       "additionalProperties": false,
@@ -2708,21 +2795,6 @@
             "\u003cctrl+c\u003e"
           ]
         },
-        "quit-alt1": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `quit` instead.",
-          "default": "\u003cctrl+c\u003e"
-        },
         "suspendApp": {
           "oneOf": [
             {
@@ -2812,36 +2884,6 @@
             "\u003cdown\u003e",
             "j"
           ]
-        },
-        "prevItem-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `prevItem` instead.",
-          "default": "k"
-        },
-        "nextItem-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `nextItem` instead.",
-          "default": "j"
         },
         "prevPage": {
           "oneOf": [
@@ -2933,36 +2975,6 @@
             "\u003cend\u003e"
           ]
         },
-        "gotoTop-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `gotoTop` instead.",
-          "default": "\u003chome\u003e"
-        },
-        "gotoBottom-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `gotoBottom` instead.",
-          "default": "\u003cend\u003e"
-        },
         "toggleRangeSelect": {
           "oneOf": [
             {
@@ -3041,66 +3053,6 @@
             "\u003ctab\u003e"
           ]
         },
-        "prevBlock-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `prevBlock` instead.",
-          "default": "h"
-        },
-        "nextBlock-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `nextBlock` instead.",
-          "default": "l"
-        },
-        "nextBlock-alt2": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `nextBlock` instead.",
-          "default": "\u003ctab\u003e"
-        },
-        "prevBlock-alt2": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `prevBlock` instead.",
-          "default": "\u003cbacktab\u003e"
-        },
         "jumpToBlock": {
           "items": {
             "oneOf": [
@@ -3151,6 +3103,40 @@
             }
           ],
           "default": "\u003cctrl+g\u003e"
+        },
+        "jumpBack": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": [
+            "\u003calt+left\u003e",
+            "\u003calt+b\u003e"
+          ]
+        },
+        "jumpForward": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": [
+            "\u003calt+right\u003e",
+            "\u003calt+f\u003e"
+          ]
         },
         "nextMatch": {
           "oneOf": [
@@ -3356,21 +3342,6 @@
             "\u003cctrl+s\u003e"
           ]
         },
-        "confirmInEditor-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `confirmInEditor` instead.",
-          "default": "\u003cctrl+s\u003e"
-        },
         "remove": {
           "oneOf": [
             {
@@ -3476,66 +3447,6 @@
             "J",
             "\u003cctrl+d\u003e"
           ]
-        },
-        "scrollUpMain-alt1": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `scrollUpMain` instead.",
-          "default": "K"
-        },
-        "scrollDownMain-alt1": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `scrollDownMain` instead.",
-          "default": "J"
-        },
-        "scrollUpMain-alt2": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `scrollUpMain` instead.",
-          "default": "\u003cctrl+u\u003e"
-        },
-        "scrollDownMain-alt2": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `scrollDownMain` instead.",
-          "default": "\u003cctrl+d\u003e"
         },
         "executeShellCommand": {
           "oneOf": [
@@ -3766,21 +3677,6 @@
             "\u003cctrl+e\u003e"
           ]
         },
-        "diffingMenu-alt": {
-          "oneOf": [
-            {
-              "type": "string"
-            },
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          ],
-          "description": "Deprecated: add the key to `diffingMenu` instead.",
-          "default": "\u003cctrl+e\u003e"
-        },
         "copyToClipboard": {
           "oneOf": [
             {
@@ -3879,6 +3775,20 @@
           ],
           "default": "{"
         },
+        "toggleWholeFileInDiffView": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "\u0026"
+        },
         "increaseRenameSimilarityThreshold": {
           "oneOf": [
             {
@@ -3934,6 +3844,20 @@
             }
           ],
           "default": "\u003calt+shift+c\u003e"
+        },
+        "showCommitMessage": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "u"
         }
       },
       "additionalProperties": false,
@@ -3946,10 +3870,9 @@
           "enum": [
             "date-order",
             "author-date-order",
-            "topo-order",
-            "default"
+            "topo-order"
           ],
-          "description": "One of: 'date-order' | 'author-date-order' | 'topo-order' | 'default'\n'topo-order' makes it easier to read the git log graph, but commits may not appear chronologically. See https://git-scm.com/docs/\n\nCan be changed from within Lazygit with `Log menu -\u003e Commit sort order` (`\u003cctrl+l\u003e` in the commits window by default).",
+          "description": "One of: 'date-order' | 'author-date-order' | 'topo-order'\n'topo-order' makes it easier to read the git log graph, but commits may not appear chronologically. See https://git-scm.com/docs/\n\nCan be changed from within Lazygit with `Log menu -\u003e Commit sort order` (`\u003cctrl+l\u003e` in the commits window by default).",
           "default": "topo-order"
         },
         "showGraph": {
@@ -3964,8 +3887,20 @@
         },
         "showWholeGraph": {
           "type": "boolean",
-          "description": "displays the whole git graph by default in the commits view (equivalent to passing the `--all` argument to `git log`)",
+          "description": "Displays the whole git graph by default in the commits view: the commits of the branches that 'wholeGraphBranches' names, not only those of the checked-out branch\n\nCan be toggled from within lazygit with `Log menu -\u003e Show other branches` (`\u003cctrl+l\u003e` in the commits window by default).",
           "default": false
+        },
+        "wholeGraphBranches": {
+          "type": "string",
+          "enum": [
+            "upstream",
+            "local",
+            "localAndUpstreams",
+            "localAndRemote",
+            "all"
+          ],
+          "description": "Which branches the whole git graph shows besides the checked-out branch.\nOne of: 'upstream' | 'local' | 'localAndUpstreams' | 'localAndRemote' | 'all'\n'upstream' is the upstream of the checked-out branch, 'localAndUpstreams' the local branches and their upstreams, and 'all' the local and remote branches and the tags.\n\nCan be changed from within Lazygit with `Log menu -\u003e Which other branches to show` (`\u003cctrl+l\u003e` in the commits window by default).",
+          "default": "localAndUpstreams"
         }
       },
       "additionalProperties": false,
@@ -3988,7 +3923,7 @@
         },
         "squashMergeMessage": {
           "type": "string",
-          "description": "The commit message to use for a squash merge commit. Can contain \"{{selectedRef}}\" and \"{{currentBranch}}\" placeholders.",
+          "description": "The commit message to use for a squash merge commit. Can contain \"{{selectedRef}}\" and \"{{currentBranch}}\" placeholders.\nIf HEAD is detached, \"{{currentBranch}}\" is the branch being rebased, or \"HEAD\" if no rebase is in progress.",
           "default": "Squash merge {{selectedRef}} into {{currentBranch}}"
         }
       },
@@ -4138,14 +4073,14 @@
             "background",
             "never"
           ],
-          "description": "One of: 'prompt' (default) | 'background' | 'never'",
+          "description": "One of: 'prompt' (default) | 'background' | 'never'\n'prompt': check for updates regularly, and remind you when there is one.\n'background': like 'prompt', but if lazygit was installed from one of our release archives, install updates without asking.\n'never': check for updates, and show a note in the bottom-right corner when there is one, but don't remind you of it. To turn off the checks, set 'days' to 0.",
           "default": "prompt"
         },
         "days": {
           "type": "integer",
           "minimum": 0,
-          "description": "Period in days between update checks",
-          "default": 14
+          "description": "Period in days between update checks. Set it to 0 to turn off the checks; you can still check for an update with 'u' in the status panel.",
+          "default": 1
         }
       },
       "additionalProperties": false,

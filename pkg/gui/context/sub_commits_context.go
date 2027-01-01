@@ -6,6 +6,7 @@ import (
 	"github.com/jesseduffield/lazygit/pkg/commands/git_commands"
 	"github.com/jesseduffield/lazygit/pkg/commands/models"
 	"github.com/jesseduffield/lazygit/pkg/gocui"
+	"github.com/jesseduffield/lazygit/pkg/gui/branchstack"
 	"github.com/jesseduffield/lazygit/pkg/gui/presentation"
 	"github.com/jesseduffield/lazygit/pkg/gui/types"
 	"github.com/samber/lo"
@@ -18,15 +19,17 @@ type SubCommitsContext struct {
 	*ListContextTrait
 	*DynamicTitleBuilder
 	*SearchTrait
+
+	jumpHistory JumpHistory
 }
 
 var (
-	_ types.IListContext           = (*SubCommitsContext)(nil)
-	_ types.DiffableContext        = (*SubCommitsContext)(nil)
-	_ types.ISearchableContext     = (*SubCommitsContext)(nil)
-	_ types.DiffMainViewContext    = (*SubCommitsContext)(nil)
-	_ types.PullRequestDiffContext = (*SubCommitsContext)(nil)
-	_ types.BranchDiffContext      = (*SubCommitsContext)(nil)
+	_ types.IListContext                 = (*SubCommitsContext)(nil)
+	_ types.DiffableContext              = (*SubCommitsContext)(nil)
+	_ types.IAppendableSearchableContext = (*SubCommitsContext)(nil)
+	_ types.DiffMainViewContext          = (*SubCommitsContext)(nil)
+	_ types.PullRequestDiffContext       = (*SubCommitsContext)(nil)
+	_ types.BranchDiffContext            = (*SubCommitsContext)(nil)
 )
 
 func (self *SubCommitsContext) GetDiffMainViewType() types.DiffMainViewType {
@@ -64,9 +67,9 @@ func NewSubCommitsContext(
 		ListViewModel: NewListViewModel(
 			func() []*models.Commit { return c.Model().SubCommits },
 		),
-		ref:          nil,
-		limitCommits: true,
+		ref: nil,
 	}
+	listCache := presentation.NewCommitListCache()
 
 	getDisplayStrings := func(startIdx int, endIdx int) [][]string {
 		// This can happen if a sub-commits view is asked to be rerendered while
@@ -108,6 +111,7 @@ func NewSubCommitsContext(
 			shouldShowGraph(c),
 			commitGraphSymbolSet(c),
 			git_commands.NewNullBisectInfo(),
+			listCache,
 		)
 	}
 
@@ -174,11 +178,8 @@ type SubCommitsViewModel struct {
 	refToShowDivergenceFrom string
 	*ListViewModel[*models.Commit]
 
-	limitCommits bool
-	// The limit that the commits in the model were loaded with, or 0 if they
-	// were loaded without one.
-	loadedCommitLimit int
-	showBranchHeads   bool
+	showBranchHeads bool
+	mergedHash      string
 }
 
 func (self *SubCommitsViewModel) SetRef(ref models.Ref) {
@@ -203,6 +204,23 @@ func (self *SubCommitsViewModel) SetShowBranchHeads(value bool) {
 
 func (self *SubCommitsViewModel) GetShowBranchHeads() bool {
 	return self.showBranchHeads
+}
+
+func (self *SubCommitsViewModel) SetMergedHash(hash string) {
+	self.mergedHash = hash
+}
+
+// GetMergedHash returns the commit that a merge in progress merges into HEAD,
+// if the panel was opened to show the commits that the merge merges, or ""
+// otherwise
+func (self *SubCommitsViewModel) GetMergedHash() string {
+	return self.mergedHash
+}
+
+// JumpHistory returns the history of the jumps to the origins of lines that
+// the panel made since it was opened
+func (self *SubCommitsContext) JumpHistory() *JumpHistory {
+	return &self.jumpHistory
 }
 
 func (self *SubCommitsContext) CanRebase() bool {
@@ -234,22 +252,6 @@ func (self *SubCommitsContext) GetCommits() []*models.Commit {
 	return self.getModel()
 }
 
-func (self *SubCommitsContext) SetLimitCommits(value bool) {
-	self.limitCommits = value
-}
-
-func (self *SubCommitsContext) GetLimitCommits() bool {
-	return self.limitCommits
-}
-
-func (self *SubCommitsContext) SetLoadedCommitLimit(value int) {
-	self.loadedCommitLimit = value
-}
-
-func (self *SubCommitsContext) GetLoadedCommitLimit() int {
-	return self.loadedCommitLimit
-}
-
 func (self *SubCommitsContext) GetDiffTerminals() []string {
 	itemId := self.GetSelectedItemId()
 
@@ -265,22 +267,20 @@ func (self *SubCommitsContext) RefForAdjustingLineNumberInDiff() string {
 }
 
 func (self *SubCommitsContext) ModelSearchResults(searchStr string, caseSensitive bool) []gocui.SearchPosition {
-	return searchModelCommits(caseSensitive, self.GetCommits(), self.ColumnPositions(), self.modelToViewIndexConverter(), searchStr)
+	return self.ModelSearchResultsFrom(0, searchStr, caseSensitive)
+}
+
+func (self *SubCommitsContext) ModelSearchResultsFrom(start int, searchStr string, caseSensitive bool) []gocui.SearchPosition {
+	return searchModelCommits(caseSensitive, self.GetCommits(), start, self.ColumnPositions(), self.modelToViewIndexConverter(), searchStr)
 }
 
 func (self *SubCommitsContext) IndexForGotoBottom() int {
 	commits := self.GetCommits()
-	selectedIdx := self.GetSelectedLineIdx()
-	if selectedIdx >= 0 && selectedIdx < len(commits)-1 {
-		if commits[selectedIdx+1].Status != models.StatusMerged {
-			_, idx, found := lo.FindIndexOf(commits, func(c *models.Commit) bool {
-				return c.Status == models.StatusMerged
-			})
-			if found {
-				return idx - 1
-			}
-		}
+	var branchesBelow []*models.Branch
+	if self.GetShowBranchHeads() {
+		branchesBelow = branchstack.BranchesBelow(
+			commits, self.c.Model().Branches, self.GetRef().RefName(), self.c.UserConfig().Git.MainBranches)
 	}
-
-	return self.list.Len() - 1
+	return indexForGotoBottomInCommits(
+		commits, self.GetSelectedLineIdx(), branchesBelow, git_commands.NewNullBisectInfo())
 }

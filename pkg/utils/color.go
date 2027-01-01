@@ -1,17 +1,20 @@
 package utils
 
 import (
+	"fmt"
+	"math"
 	"regexp"
-	"sync"
+	"strconv"
 
 	"github.com/gookit/color"
 	"github.com/jesseduffield/lazygit/pkg/gui/style"
 	"github.com/samber/lo"
+	"github.com/sasha-s/go-deadlock"
 )
 
 var (
 	decoloriseCache = make(map[string]string)
-	decoloriseMutex sync.RWMutex
+	decoloriseMutex deadlock.RWMutex
 
 	colorCodeRe = regexp.MustCompile(`\x1B\[([0-9]{1,3}(;[0-9]{1,3})*)?[mGK]`)
 	linkRe      = regexp.MustCompile(`\x1B]8;[^;]*;(.*?)(\x1B.|\x07)`)
@@ -56,6 +59,22 @@ func IsValidHexValue(v string) bool {
 	}
 
 	return true
+}
+
+// MixHexColors mixes two colors given as #rrggbb. amount is how much of b to
+// take: 0 gives a, 1 gives b.
+func MixHexColors(a, b string, amount float64) string {
+	channel := func(color string, i int) float64 {
+		value, _ := strconv.ParseUint(color[1+2*i:3+2*i], 16, 8)
+		return float64(value)
+	}
+
+	result := "#"
+	for i := range 3 {
+		mixed := channel(a, i) + (channel(b, i)-channel(a, i))*amount
+		result += fmt.Sprintf("%02x", int(math.Round(mixed)))
+	}
+	return result
 }
 
 func SetCustomColors(customColors map[string]string) map[string]*style.TextStyle {

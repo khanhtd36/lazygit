@@ -1,51 +1,248 @@
 package updates
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
+	"github.com/jesseduffield/lazygit/pkg/gui/types"
 	"github.com/stretchr/testify/assert"
 )
 
-func TestManagerOf(t *testing.T) {
-	scenarios := []struct {
-		path     string
-		expected string
-	}{
-		{`C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\khanhtd36.lazygit-khanhtd36_Microsoft.Winget.Source_8wekyb3d8bbwe\lazygit.exe`, "winget"},
-		{`C:\Users\me\AppData\Local\Microsoft\WinGet\Links\lazygit.exe`, "winget"},
-		{"/opt/homebrew/Cellar/lazygit-khanhtd36/0.65.2/bin/lazygit", "Homebrew"},
-		{"/home/linuxbrew/.linuxbrew/bin/lazygit", "Homebrew"},
-		{"/usr/local/Cellar/lazygit-khanhtd36/0.65.2/bin/lazygit", "Homebrew"},
-		{"/home/me/go/bin/lazygit", "go install"},
-		{`C:\Users\me\go\bin\lazygit.exe`, "go install"},
-		{"/nix/store/abc123-lazygit-0.65.2/bin/lazygit", "Nix"},
-		{"/home/me/.local/bin/lazygit", ""},
-		{`C:\Users\me\AppData\Local\Programs\lazygit\lazygit.exe`, ""},
-		{"/usr/local/bin/lazygit", ""},
+func TestAssetName(t *testing.T) {
+	// The assets of the v0.66.2 release
+	expectedNames := []string{
+		"lazygit_0.66.2_darwin_arm64.tar.gz",
+		"lazygit_0.66.2_darwin_x86_64.tar.gz",
+		"lazygit_0.66.2_freebsd_32-bit.tar.gz",
+		"lazygit_0.66.2_freebsd_arm64.tar.gz",
+		"lazygit_0.66.2_freebsd_armv6.tar.gz",
+		"lazygit_0.66.2_freebsd_x86_64.tar.gz",
+		"lazygit_0.66.2_linux_32-bit.tar.gz",
+		"lazygit_0.66.2_linux_arm64.tar.gz",
+		"lazygit_0.66.2_linux_armv6.tar.gz",
+		"lazygit_0.66.2_linux_x86_64.tar.gz",
+		"lazygit_0.66.2_windows_32-bit.zip",
+		"lazygit_0.66.2_windows_arm64.zip",
+		"lazygit_0.66.2_windows_x86_64.zip",
 	}
 
-	for _, s := range scenarios {
-		t.Run(s.path, func(t *testing.T) {
-			manager := managerOf(s.path)
-
-			if s.expected == "" {
-				assert.Nil(t, manager)
-			} else {
-				assert.NotNil(t, manager)
-				assert.Equal(t, s.expected, manager.name)
+	version := &types.VersionNumber{Major: 0, Minor: 66, Patch: 2}
+	names := []string{}
+	for _, goos := range []string{"darwin", "freebsd", "linux", "windows"} {
+		for _, goarch := range []string{"arm64", "amd64", "386", "arm"} {
+			if !hasReleaseArchive(goos, goarch) {
+				continue
 			}
+			names = append(names, assetName(version, goos, goarch))
+		}
+	}
+
+	assert.ElementsMatch(t, expectedNames, names)
+
+	assert.False(t, hasReleaseArchive("linux", "riscv64"))
+	assert.False(t, hasReleaseArchive("openbsd", "amd64"))
+}
+
+func TestAssetURL(t *testing.T) {
+	version := &types.VersionNumber{Major: 0, Minor: 67, Patch: 0}
+	assert.Equal(t,
+		"https://github.com/khanhtd36/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_x86_64.tar.gz",
+		assetURL("https://github.com/khanhtd36/lazygit", version, "linux", "amd64"))
+}
+
+func TestExtractBinary(t *testing.T) {
+	files := map[string]string{
+		"LICENSE":     "license",
+		"README.md":   "readme",
+		"lazygit":     "unix binary",
+		"lazygit.exe": "windows binary",
+	}
+
+	binary, err := extractBinary(makeTarGz(t, files), "lazygit_0.67.0_linux_x86_64.tar.gz", "lazygit")
+	assert.NoError(t, err)
+	assert.Equal(t, "unix binary", string(binary))
+
+	binary, err = extractBinary(makeZip(t, files), "lazygit_0.67.0_windows_x86_64.zip", "lazygit.exe")
+	assert.NoError(t, err)
+	assert.Equal(t, "windows binary", string(binary))
+
+	_, err = extractBinary(makeTarGz(t, map[string]string{"LICENSE": "license"}), "archive.tar.gz", "lazygit")
+	assert.EqualError(t, err, "archive.tar.gz doesn't contain lazygit")
+
+	_, err = extractBinary([]byte("not an archive"), "archive.tar.gz", "lazygit")
+	assert.Error(t, err)
+}
+
+func TestReplaceExecutable(t *testing.T) {
+	for _, goos := range []string{"linux", "windows"} {
+		t.Run(goos, func(t *testing.T) {
+			dir := t.TempDir()
+			executablePath := filepath.Join(dir, "lazygit")
+			assert.NoError(t, os.WriteFile(executablePath, []byte("old"), 0o755))
+
+			newPath, err := writeNewExecutable(executablePath, []byte("new"))
+			assert.NoError(t, err)
+			assert.NoError(t, replaceExecutable(executablePath, newPath, goos))
+
+			assertFileContent(t, executablePath, "new")
+			if runtime.GOOS != "windows" {
+				info, err := os.Stat(executablePath)
+				assert.NoError(t, err)
+				assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+			}
+			assertDirContains(t, dir, "lazygit")
 		})
 	}
 }
 
-func TestManagedInstallErr(t *testing.T) {
-	updater := newTestUpdater("", "0.65.1")
+func TestCheckCanReplaceExecutable(t *testing.T) {
+	dir := t.TempDir()
+	executablePath := filepath.Join(dir, "lazygit")
+	assert.NoError(t, os.WriteFile(executablePath, []byte("old"), 0o755))
 
-	assert.NoError(t, updater.managedInstallErr("/home/me/.local/bin/lazygit"))
-	assert.EqualError(t,
-		updater.managedInstallErr("/opt/homebrew/Cellar/lazygit-khanhtd36/0.65.2/bin/lazygit"),
-		"lazygit was installed with Homebrew, which has to update it. Run: brew upgrade lazygit-khanhtd36")
-	assert.EqualError(t,
-		updater.managedInstallErr("/nix/store/abc123-lazygit-0.65.2/bin/lazygit"),
-		"lazygit was installed with Nix, which has to update it.")
+	assert.NoError(t, checkCanReplaceExecutable(executablePath))
+	assertDirContains(t, dir, "lazygit")
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		// Windows ignores the permissions of folders, and root can write
+		// anywhere
+		return
+	}
+
+	assert.NoError(t, os.Chmod(dir, 0o555))
+	defer func() { _ = os.Chmod(dir, 0o755) }()
+
+	assert.ErrorIs(t, checkCanReplaceExecutable(executablePath), os.ErrPermission)
+	_, err := writeNewExecutable(executablePath, []byte("new"))
+	assert.ErrorIs(t, err, os.ErrPermission)
+	assertFileContent(t, executablePath, "old")
+}
+
+func TestCleanUpAfterUpdate(t *testing.T) {
+	dir := t.TempDir()
+	executablePath := filepath.Join(dir, "lazygit")
+	for _, name := range []string{"lazygit", "lazygit.old", "lazygit.exe.old", "lazygit.exe.old-2", ".lazygit-old-123", ".lazygit-update-old", ".lazygit-update-new"} {
+		assert.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(name), 0o755))
+	}
+	twoHoursAgo := time.Now().Add(-2 * time.Hour)
+	assert.NoError(t, os.Chtimes(filepath.Join(dir, ".lazygit-update-old"), twoHoursAgo, twoHoursAgo))
+
+	cleanUpAfterUpdate(executablePath)
+
+	assertDirContains(t, dir, ".lazygit-update-new", "lazygit", "lazygit.old")
+}
+
+func TestDownloadBinary(t *testing.T) {
+	archive := makeTarGz(t, map[string]string{"LICENSE": "license", "lazygit": "new"})
+	server := newAssetServer(t, map[string][]byte{
+		"/releases/download/v0.67.0/lazygit_0.67.0_linux_x86_64.tar.gz":   archive,
+		"/releases/download/v0.67.0/lazygit_0.67.0_freebsd_x86_64.tar.gz": archive,
+		"/releases/download/v0.67.0/lazygit_0.67.0_darwin_x86_64.tar.gz":  archive,
+		"/releases/download/v0.67.0/checksums.txt": []byte(
+			checksumLine(archive, "lazygit_0.67.0_linux_x86_64.tar.gz") +
+				checksumLine([]byte("something else"), "lazygit_0.67.0_freebsd_x86_64.tar.gz")),
+	})
+
+	version := &types.VersionNumber{Major: 0, Minor: 67, Patch: 0}
+	url := assetURL(server.URL, version, "linux", "amd64")
+	binary, err := downloadBinary(context.Background(), server.Client(), url, "linux")
+	assert.NoError(t, err)
+	assert.Equal(t, "new", string(binary))
+
+	url = assetURL(server.URL, version, "linux", "arm64")
+	_, err = downloadBinary(context.Background(), server.Client(), url, "linux")
+	assert.ErrorContains(t, err, "lazygit_0.67.0_linux_arm64.tar.gz returned 404 Not Found")
+
+	url = assetURL(server.URL, version, "freebsd", "amd64")
+	_, err = downloadBinary(context.Background(), server.Client(), url, "freebsd")
+	assert.ErrorContains(t, err, "checksum mismatch for lazygit_0.67.0_freebsd_x86_64.tar.gz")
+
+	url = assetURL(server.URL, version, "darwin", "amd64")
+	_, err = downloadBinary(context.Background(), server.Client(), url, "darwin")
+	assert.EqualError(t, err, "checksums.txt has no checksum for lazygit_0.67.0_darwin_x86_64.tar.gz")
+}
+
+// newAssetServer returns a server that has the given files, by their URL path
+func newAssetServer(t *testing.T, files map[string][]byte) *httptest.Server {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content, ok := files[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(content)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// checksumLine returns the line of checksums.txt for a file
+func checksumLine(content []byte, name string) string {
+	return fmt.Sprintf("%x  %s\n", sha256.Sum256(content), name)
+}
+
+func makeTarGz(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+	gzipWriter := gzip.NewWriter(&buffer)
+	tarWriter := tar.NewWriter(gzipWriter)
+	for name, content := range files {
+		header := &tar.Header{Name: name, Mode: 0o755, Size: int64(len(content)), Typeflag: tar.TypeReg}
+		assert.NoError(t, tarWriter.WriteHeader(header))
+		_, err := tarWriter.Write([]byte(content))
+		assert.NoError(t, err)
+	}
+	assert.NoError(t, tarWriter.Close())
+	assert.NoError(t, gzipWriter.Close())
+	return buffer.Bytes()
+}
+
+func makeZip(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+
+	var buffer bytes.Buffer
+	zipWriter := zip.NewWriter(&buffer)
+	for name, content := range files {
+		writer, err := zipWriter.Create(name)
+		assert.NoError(t, err)
+		_, err = writer.Write([]byte(content))
+		assert.NoError(t, err)
+	}
+	assert.NoError(t, zipWriter.Close())
+	return buffer.Bytes()
+}
+
+func assertFileContent(t *testing.T, path string, expected string) {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	assert.NoError(t, err)
+	assert.Equal(t, expected, string(content))
+}
+
+func assertDirContains(t *testing.T, dir string, expected ...string) {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	assert.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.ElementsMatch(t, expected, names)
 }

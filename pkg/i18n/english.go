@@ -24,7 +24,9 @@ type TranslationSet struct {
 	MergingTitle                          string
 	NormalTitle                           string
 	LogTitle                              string
-	LogXOfYTitle                          string
+	TitleWithLogIndex                     string
+	TitleWithLogName                      string
+	TitleWithLogNameAndIndex              string
 	CommitSummary                         string
 	CredentialsUsername                   string
 	CredentialsPassword                   string
@@ -51,6 +53,8 @@ type TranslationSet struct {
 	GlobalTitle                           string
 	Execute                               string
 	Stage                                 string
+	Unstage                               string
+	UnstageAll                            string
 	StageTooltip                          string
 	ToggleStagedAll                       string
 	ToggleStagedAllTooltip                string
@@ -114,6 +118,7 @@ type TranslationSet struct {
 	NestedRepositoryLabel                 string
 	WorktreeLabel                         string
 	RemovedSubmoduleDescription           string
+	UntrackedSubmoduleDescription         string
 	NestedRepositoryDescription           string
 	NestedRepositoryDiscardHint           string
 	NestedRepositoryDiscardWarning        string
@@ -131,9 +136,11 @@ type TranslationSet struct {
 	Checkout                              string
 	CheckoutTooltip                       string
 	CantCheckoutBranchWhilePulling        string
+	CantCheckoutBranchBeingFastForwarded  string
 	TagCheckoutTooltip                    string
 	RemoteBranchCheckoutTooltip           string
 	CantPullOrPushSameBranchTwice         string
+	CantPullOrPushWhileCheckingOut        string
 	NoChangedFiles                        string
 	SoftReset                             string
 	AlreadyCheckedOutBranch               string
@@ -239,7 +246,11 @@ type TranslationSet struct {
 	UndoMergeResolveTooltip               string
 	DiscardAllTooltip                     string
 	DiscardUnstagedTooltip                string
-	DiscardUnstagedDisabled               string
+	NoUnstagedChangesToDiscard            string
+	DiscardOnlyUnstagedSameAsAll          string
+	DiscardOnlyStagedTooltip              string
+	NoStagedChangesToDiscard              string
+	DiscardOnlyStagedSameAsAll            string
 	Pop                                   string
 	StashPopTooltip                       string
 	Drop                                  string
@@ -274,24 +285,45 @@ type TranslationSet struct {
 	UpdatesRejectedAndForcePushDisabled   string
 	CheckForUpdate                        string
 	CheckingForUpdates                    string
+	UpdateCheckFailed                     string
+	UpdateCheckNotPossibleForDevBuild     string
+	UpdateAlreadyInProgress               string
+	NoUpdateAvailableTitle                string
+	NoUpdateAvailable                     string
+	NoUpdateAvailableForDevBuild          string
 	UpdateAvailableTitle                  string
-	UpdateAvailable                       string
-	UpdateInProgressWaitingStatus         string
-	UpdateCompletedTitle                  string
-	UpdateCompleted                       string
-	FailedToRetrieveLatestVersionErr      string
-	OnLatestVersionErr                    string
-	UpdatingToVersion                     string
-	ManagedInstallErr                     string
-	ManagedInstallNoCmdErr                string
-	MajorVersionErr                       string
-	CouldNotFindBinaryErr                 string
-	UpdateFailedErr                       string
-	ConfirmQuitDuringUpdateTitle          string
-	ConfirmQuitDuringUpdate               string
+	NewVersionAvailable                   string
+	NewVersionAvailableForDevBuild        string
+	UpdateCommandRefusesDevBuild          string
+	UpdateFolderNotWritable               string
+	UpdateWithPackageManager              string
+	InstallNowOrUpdateWithPackageManager  string
+	PackageManagersCanBeSlow              string
+	UpdateFromPackageManagerOrRelease     string
+	InstallUpdateNow                      string
+	CopyUpdateCommand                     string
+	UpdateCommandCopiedToClipboard        string
+	OpenInstallationInstructions          string
+	ReleaseNotes                          string
+	InstallingUpdateStatus                string
+	UpdateInstalled                       string
+	UpdateInstallFailed                   string
+	UpdateAvailableNote                   string
+	RestartToUseNewVersion                string
+	RemindMeTomorrow                      string
+	SkipThisVersion                       string
+	TurnOffUpdateReminders                string
+	WriteCommitGraphTitle                 string
+	WriteCommitGraphPrompt                string
+	WriteCommitGraphNow                   string
+	DontOfferCommitGraphAgain             string
+	WritingCommitGraphStatus              string
+	CommitGraphWritten                    string
+	LearnMore                             string
 	IntroPopupMessage                     string
 	NonReloadableConfigWarningTitle       string
 	NonReloadableConfigWarning            string
+	IgnoredTrackedConfigFiles             string
 	GitconfigParseErr                     string
 	EditFile                              string
 	EditFileTooltip                       string
@@ -313,6 +345,7 @@ type TranslationSet struct {
 	SquashMergeUncommittedTooltip         string
 	SquashMergeCommitted                  string
 	SquashMergeCommittedTooltip           string
+	CantSquashMergeWithStagedChanges      string
 	ConfirmQuit                           string
 	SwitchRepo                            string
 	AllBranchesLogGraph                   string
@@ -322,6 +355,51 @@ type TranslationSet struct {
 	OpenPullRequestInBrowser              string
 	OpenPullRequestAtSelectedLine         string
 	OpenPullRequestAtSelectedLineTooltip  string
+	ShowOriginOfLine                      string
+	ShowOriginOfLineTooltip               string
+	ShowOriginOfHunk                      string
+	ShowOriginOfHunkTooltip               string
+	NotAvailableForConflictBase           string
+	UnknownOriginOfConflictSide           string
+	DeletedLinesOfConflictNotFound        string
+	FindMatchingDiffLine                  string
+	FindMatchingDiffLineTooltip           string
+	FindingMatchingDiffLineStatus         string
+	NoMatchingDiffLine                    string
+	MatchingDiffLineOfCount               string
+	BackAtLineThatSearchStartedFrom       string
+	SelectSingleDiffLine                  string
+	SelectAddedOrDeletedLine              string
+	ShowCommitMessage                     string
+	ShowCommitMessageTooltip              string
+	CommitMessageOverlayTitle             string
+	OnlyAvailableForCommits               string
+	OnlyForCommitsOfCurrentBranch         string
+	FindingOriginOfLineStatus             string
+	LineAddedInThisDiff                   string
+	SelectDeletedOrContextLine            string
+	NotAvailableForThisDiff               string
+	NotAvailableForDeletedLineOfConflict  string
+	LineNotCommittedYet                   string
+	LineOriginNotInList                   string
+	LineOriginsNotInList                  string
+	WaitingForCommitToLoad                string
+	WaitingForCommitWithSubjectToLoad     string
+	WaitingForCommitsOfLinesToLoad        string
+	JumpBack                              string
+	JumpBackTooltip                       string
+	JumpForward                           string
+	JumpForwardTooltip                    string
+	NoJumpToGoBackTo                      string
+	NoJumpToGoForwardTo                   string
+	JumpHistoryCommitNotInList            string
+	FileNotInRepository                   string
+	FileNotInAnyRepository                string
+	CantListenForRequests                 string
+	CantHandleRequestWhilePopupIsOpen     string
+	CantHandleRequestWhileBusy            string
+	CantHandleRequestWhileSubprocessRuns  string
+	UnknownRequest                        string
 	NoPullRequestForBranch                string
 	NoBranchOnRemote                      string
 	Fetch                                 string
@@ -361,7 +439,7 @@ type TranslationSet struct {
 	FastForwarding                        string
 	FoundConflictsTitle                   string
 	ViewConflictsMenuItem                 string
-	AbortMenuItem                         string
+	AbortOperationMenuItem                string
 	PickHunk                              string
 	PickBothHunks                         string
 	ViewMergeRebaseOptions                string
@@ -370,6 +448,7 @@ type TranslationSet struct {
 	ViewRebaseOptions                     string
 	ViewCherryPickOptions                 string
 	ViewRevertOptions                     string
+	ViewApplyPatchesOptions               string
 	NotMergingOrRebasing                  string
 	AlreadyRebasing                       string
 	NotMidRebase                          string
@@ -382,6 +461,7 @@ type TranslationSet struct {
 	RebaseOptionsTitle                    string
 	CherryPickOptionsTitle                string
 	RevertOptionsTitle                    string
+	ApplyPatchesOptionsTitle              string
 	CommitSummaryTitle                    string
 	CommitDescriptionTitle                string
 	CommitDescriptionSubTitle             string
@@ -397,7 +477,7 @@ type TranslationSet struct {
 	InformationTitle                      string
 	SecondaryTitle                        string
 	ReflogCommitsTitle                    string
-	ConflictsResolved                     string
+	ContinueAfterConflictsResolved        string
 	Continue                              string
 	UnstagedFilesAfterConflictsResolved   string
 	RebasingTitle                         string
@@ -414,6 +494,8 @@ type TranslationSet struct {
 	FwdLocalOnlyCommits                   string
 	FwdUncommittedChanges                 string
 	FwdBranchRebasingOrBisecting          string
+	FwdBranchBeingCheckedOut              string
+	FwdCheckoutChangedDuringFetch         string
 	PullRequestNoUpstream                 string
 	PullRequestChecksPassing              string
 	PullRequestChecksPending              string
@@ -425,6 +507,7 @@ type TranslationSet struct {
 	PendingRebaseTodosSectionHeader       string
 	PendingCherryPicksSectionHeader       string
 	PendingRevertsSectionHeader           string
+	PendingPatchesSectionHeader           string
 	CommitsSectionHeader                  string
 	MoveCommitsHere                       string
 	MovingCommitsHere                     string
@@ -432,6 +515,7 @@ type TranslationSet struct {
 	RewordNotSupported                    string
 	ChangingThisActionIsNotAllowed        string
 	NotAllowedMidCherryPickOrRevert       string
+	NotAllowedWhileApplyingPatches        string
 	PickIsOnlyAllowedDuringRebase         string
 	DroppingMergeRequiresSingleSelection  string
 	CherryPickCopy                        string
@@ -440,8 +524,6 @@ type TranslationSet struct {
 	SureCherryPick                        string
 	CherryPick                            string
 	CannotCherryPickNonCommit             string
-	Donate                                string
-	AskQuestion                           string
 	PrevHunk                              string
 	NextHunk                              string
 	PrevFileInDiff                        string
@@ -486,6 +568,13 @@ type TranslationSet struct {
 	LowercaseMergingStatus                string
 	LowercaseCherryPickingStatus          string
 	LowercaseRevertingStatus              string
+	RebaseOperationName                   string
+	MergeOperationName                    string
+	CherryPickOperationName               string
+	RevertOperationName                   string
+	ApplyPatchesOperationName             string
+	LowercaseApplyingPatchesStatus        string
+	ApplyingPatchesStatus                 string
 	AmendingStatus                        string
 	CherryPickingStatus                   string
 	UndoingStatus                         string
@@ -540,6 +629,11 @@ type TranslationSet struct {
 	Cancel                                string
 	DiscardAllChanges                     string
 	DiscardUnstagedChanges                string
+	DiscardOnlyStagedChanges              string
+	DiscardUnstagedInSectionPrompt        string
+	DiscardStagedInSectionPrompt          string
+	DiscardUnstagedInSectionTooltip       string
+	DiscardStagedInSectionTooltip         string
 	DiscardAllChangesToAllFiles           string
 	DiscardAnyUnstagedChanges             string
 	DiscardUntrackedFiles                 string
@@ -702,8 +796,18 @@ type TranslationSet struct {
 	CycleDiffRenderersReverse             string
 	CycleDiffRenderersReverseTooltip      string
 	CycleDiffRenderersDisabledReason      string
+	CycleLogs                             string
+	CycleLogsTooltip                      string
+	CycleLogsReverse                      string
+	CycleLogsReverseTooltip               string
+	CycleLogsDisabledReason               string
 	SelectedDiffRenderers                 string
-	DefaultDiffRendererName               string
+	RawGitDiffRendererName                string
+	DiffHeaderNewFile                     string
+	DiffHeaderDeletedFile                 string
+	DiffHeaderBinaryFile                  string
+	DiffHeaderCopiedFile                  string
+	DiffHeaderModeChange                  string
 	ExternalDiffDiffRendererName          string
 	StartSearch                           string
 	StartFilter                           string
@@ -740,6 +844,9 @@ type TranslationSet struct {
 	GotoTop                               string
 	GotoBottom                            string
 	FilteringBy                           string
+	FilteringByLines                      string
+	FilterLinesNotCommitted               string
+	CantFilterByLines                     string
 	ResetInParentheses                    string
 	OpenFilteringMenu                     string
 	OpenFilteringMenuTooltip              string
@@ -770,8 +877,10 @@ type TranslationSet struct {
 	CopyCommitHashToClipboard             string
 	CommitHash                            string
 	CommitURL                             string
+	CopyCommitMessageToClipboard          string
 	PasteCommitMessageFromClipboard       string
 	SurePasteCommitMessage                string
+	ClearCommitMessage                    string
 	CommitMessage                         string
 	CommitMessageBody                     string
 	CommitSubject                         string
@@ -781,6 +890,9 @@ type TranslationSet struct {
 	CopyCommitAttributeToClipboardTooltip string
 	CopyBranchNameToClipboard             string
 	CopyTagToClipboard                    string
+	CopyRemoteNameToClipboard             string
+	CopyStashRefToClipboard               string
+	CopyWorktreeNameToClipboard           string
 	CopyPathToClipboard                   string
 	CommitPrefixPatternError              string
 	CopySelectedDiffLinesToClipboard      string
@@ -788,6 +900,8 @@ type TranslationSet struct {
 	SelectionNotFoundInDiffToast          string
 	DiffLinesFileNotFound                 string
 	DiffLinesNotFound                     string
+	DiffLinesOfConflictedFile             string
+	DiscardStagedLinesBlocked             string
 	CommitNotInCommitsPanel               string
 	NoFilesStagedTitle                    string
 	NoFilesStagedPrompt                   string
@@ -858,6 +972,7 @@ type TranslationSet struct {
 	PatchCopiedToClipboard                   string
 	MessageCopiedToClipboard                 string
 	CopiedToClipboard                        string
+	ItemsCopiedToClipboard                   string
 	ErrCannotEditDirectory                   string
 	ErrCannotCopyContentOfDirectory          string
 	ErrStageDirWithInlineMergeConflicts      string
@@ -866,6 +981,7 @@ type TranslationSet struct {
 	CantSwitchWhileOperationInProgress       string
 	CommandLog                               string
 	ToggleShowCommandLog                     string
+	SidePanelResizeHint                      string
 	FocusCommandLog                          string
 	CommandLogHeader                         string
 	RandomTip                                string
@@ -877,6 +993,9 @@ type TranslationSet struct {
 	DecreaseContextInDiffView                string
 	DecreaseContextInDiffViewTooltip         string
 	DiffContextSizeChanged                   string
+	ToggleWholeFileInDiffView                string
+	ToggleWholeFileInDiffViewTooltip         string
+	ShowingWholeFilesInDiffView              string
 	IncreaseRenameSimilarityThreshold        string
 	IncreaseRenameSimilarityThresholdTooltip string
 	DecreaseRenameSimilarityThreshold        string
@@ -895,12 +1014,33 @@ type TranslationSet struct {
 	MustSpecifyOriginError                   string
 	GitOutput                                string
 	GitCommandFailed                         string
-	AbortTitle                               string
-	AbortPrompt                              string
+	AbortOperationTitle                      string
+	AbortOperationPrompt                     string
+	AbortOperationDiscardsChangesPrompt      string
 	OpenLogMenu                              string
 	OpenLogMenuTooltip                       string
 	LogMenuTitle                             string
-	ToggleShowGitGraphAll                    string
+	ShowOtherBranches                        string
+	ShowOtherBranchesTooltip                 string
+	OtherBranchesUpstream                    string
+	OtherBranchesLocal                       string
+	OtherBranchesLocalAndUpstreams           string
+	OtherBranchesLocalAndRemote              string
+	OtherBranchesAll                         string
+	WhichOtherBranchesToShow                 string
+	WhichOtherBranchesToShowTooltip          string
+	ToggleShowInGraph                        string
+	ToggleShowInGraphTooltip                 string
+	ShowUpstreamInGraph                      string
+	HandPickedRefs                           string
+	HandPickedRefsTooltip                    string
+	HandPickedRefsPrompt                     string
+	NoHandPickedRefs                         string
+	HandPickedLocalBranch                    string
+	HandPickedRemoteBranch                   string
+	HandPickedTag                            string
+	RemoveAllHandPickedRefs                  string
+	CantShowWholeGraphOfLineRange            string
 	ShowGitGraph                             string
 	ShowGitGraphTooltip                      string
 	SortOrder                                string
@@ -952,6 +1092,7 @@ type TranslationSet struct {
 	MustStageFilesAffectedByPatchTitle       string
 	MustStageFilesAffectedByPatchWarning     string
 	NoMatchesFor                             string
+	NoMatchesYetFor                          string
 	MatchesFor                               string
 	SearchKeybindings                        string
 	SearchPrefix                             string
@@ -1030,6 +1171,8 @@ type TranslationSet struct {
 	RangeSelectUp                            string
 	RangeSelectDown                          string
 	RangeSelectNotSupported                  string
+	NotSupportedForPatchFromMergeCommit      string
+	CannotMovePatchToMergeCommit             string
 	NoItemSelected                           string
 	SelectedItemIsNotABranch                 string
 	SelectedItemDoesNotHaveFiles             string
@@ -1140,6 +1283,7 @@ type Actions struct {
 	CustomCommand                    string
 	DiscardAllChangesInFile          string
 	DiscardAllUnstagedChangesInFile  string
+	DiscardAllStagedChangesInFile    string
 	StageFile                        string
 	StageResolvedFiles               string
 	UnstageFile                      string
@@ -1220,20 +1364,17 @@ type Actions struct {
 	BisectSkip                       string
 	BisectMark                       string
 	AddWorktree                      string
+	WriteCommitGraph                 string
 }
 
 const englishIntroPopupMessage = `
-Thanks for using lazygit! Seriously you rock. Three things to share with you:
+Thanks for using lazygit! Seriously you rock. Two things to share with you:
 
  1) If you want to learn about lazygit's features, watch this vid:
       https://youtu.be/CPLdltN7wgE
 
  2) Be sure to read the latest release notes at:
       https://github.com/jesseduffield/lazygit/releases
-
- 3) If lazygit has made your life easier, you can say thanks by clicking the
-    donate button at the bottom right. Donation does not grant priority support,
-    but it is much appreciated.
 
 Press {{confirmationKey}} to get started.
 `
@@ -1258,7 +1399,9 @@ func EnglishTranslationSet() *TranslationSet {
 		MergingTitle:                         "Main panel (merging)",
 		NormalTitle:                          "Main panel (normal)",
 		LogTitle:                             "Log",
-		LogXOfYTitle:                         "Log (%d of %d)",
+		TitleWithLogIndex:                    "{{.title}} ({{.current}} of {{.total}})",
+		TitleWithLogName:                     "{{.title}} ({{.name}})",
+		TitleWithLogNameAndIndex:             "{{.title}} ({{.name}}, {{.current}} of {{.total}})",
 		CommitSummary:                        "Commit summary",
 		CredentialsUsername:                  "Username",
 		CredentialsPassword:                  "Password",
@@ -1284,6 +1427,8 @@ func EnglishTranslationSet() *TranslationSet {
 		StatusTitle:                          "Status",
 		Execute:                              "Execute",
 		Stage:                                "Stage",
+		Unstage:                              "Unstage",
+		UnstageAll:                           "Unstage all",
 		StageTooltip:                         "Toggle staged for selected file.",
 		ToggleStagedAll:                      "Stage all",
 		ToggleStagedAllTooltip:               "Toggle staged/unstaged for all files in working tree.",
@@ -1322,6 +1467,7 @@ func EnglishTranslationSet() *TranslationSet {
 		NestedRepositoryLabel:                "nested repository",
 		WorktreeLabel:                        "worktree",
 		RemovedSubmoduleDescription:          "'{{.path}}' is left over from a submodule that this repository no longer has. A commit that you pulled or checked out probably removed it. Git leaves the files of a removed submodule behind, so they show up as an untracked directory.\n\nIf you don't need them any more, press {{.discardKey}} to discard the directory. This also discards any uncommitted changes in it; see the status below. The submodule's commits stay in its git directory, so checking out an older commit that still has the submodule keeps working.",
+		UntrackedSubmoduleDescription:        "'{{.path}}' is a submodule that .gitmodules lists, but the index doesn't contain it, so git shows it as an untracked directory. This happens, for example, if you unstage a submodule that you have just added.\n\nPress {{.stageKey}} to stage it. To remove the submodule instead, delete its entry from .gitmodules, and discard the directory with {{.discardKey}}.",
 		NestedRepositoryDescription:          "'{{.path}}' is a git repository of its own inside this one. Git doesn't look into it, so it shows up as a single untracked entry.\n\nIf this repository is meant to track it, add it as a submodule. Otherwise, you can ignore it with {{.ignoreKey}} so that it no longer shows up here.",
 		NestedRepositoryDiscardHint:          "Pressing {{.discardKey}} discards the directory, including any uncommitted changes in it; see the status below.",
 		NestedRepositoryDiscardWarning:       "Pressing {{.discardKey}} discards the directory, including the repository with all of its history.",
@@ -1339,9 +1485,11 @@ func EnglishTranslationSet() *TranslationSet {
 		Checkout:                             "Checkout",
 		CheckoutTooltip:                      "Checkout selected item.",
 		CantCheckoutBranchWhilePulling:       "You cannot checkout another branch while pulling the current branch",
+		CantCheckoutBranchBeingFastForwarded: "You cannot checkout a branch while it is being fast-forwarded",
 		TagCheckoutTooltip:                   "Checkout the selected tag as a detached HEAD.",
 		RemoteBranchCheckoutTooltip:          "Checkout a new local branch based on the selected remote branch, or the remote branch as a detached head.",
 		CantPullOrPushSameBranchTwice:        "You cannot push or pull a branch while it is already being pushed or pulled",
+		CantPullOrPushWhileCheckingOut:       "You cannot push or pull while a branch is being checked out",
 		FileFilter:                           "Filter files by status",
 		CopyToClipboardMenu:                  "Copy to clipboard",
 		CopyFileName:                         "File name",
@@ -1471,9 +1619,13 @@ func EnglishTranslationSet() *TranslationSet {
 		UndoTooltip:                          "The reflog will be used to determine what git command to run to undo the last git command. This does not include changes to the working tree; only commits are taken into consideration.",
 		RedoTooltip:                          "The reflog will be used to determine what git command to run to redo the last git command. This does not include changes to the working tree; only commits are taken into consideration.",
 		UndoMergeResolveTooltip:              "Undo last merge conflict resolution.",
-		DiscardAllTooltip:                    "Discard both staged and unstaged changes in '{{.path}}'.",
-		DiscardUnstagedTooltip:               "Discard unstaged changes in '{{.path}}'.",
-		DiscardUnstagedDisabled:              "The selected items don't have both staged and unstaged changes.",
+		DiscardAllTooltip:                    "Discard all changes in '{{.path}}', whether they are staged or not.",
+		DiscardUnstagedTooltip:               "Discard the unstaged changes in '{{.path}}', and keep the staged ones.",
+		NoUnstagedChangesToDiscard:           "There are no unstaged changes to discard.",
+		DiscardOnlyUnstagedSameAsAll:         "There are no staged changes, so this would be the same as discarding all changes.",
+		DiscardOnlyStagedTooltip:             "Discard the staged changes in '{{.path}}' from both the index and the working tree, and keep the unstaged ones.",
+		NoStagedChangesToDiscard:             "There are no staged changes to discard.",
+		DiscardOnlyStagedSameAsAll:           "There are no unstaged changes, so this would be the same as discarding all changes.",
 		Pop:                                  "Pop",
 		StashPopTooltip:                      "Apply the stash entry to your working directory and remove the stash entry.",
 		Drop:                                 "Drop",
@@ -1508,35 +1660,56 @@ func EnglishTranslationSet() *TranslationSet {
 		UpdatesRejectedAndForcePushDisabled:  "Updates were rejected and you have disabled force pushing",
 		CheckForUpdate:                       "Check for update",
 		CheckingForUpdates:                   "Checking for updates...",
-		UpdateAvailableTitle:                 "Update available!",
-		UpdateAvailable:                      "Download and install version {{.newVersion}}?",
-		UpdateInProgressWaitingStatus:        "Updating",
-		UpdateCompletedTitle:                 "Update completed!",
-		UpdateCompleted:                      "Update has been installed successfully. Restart lazygit for it to take effect.",
-		FailedToRetrieveLatestVersionErr:     "Failed to retrieve version information",
-		OnLatestVersionErr:                   "You already have the latest version",
-		UpdatingToVersion:                    "Updating to {{.newVersion}}...",
-		ManagedInstallErr:                    "lazygit was installed with {{.manager}}, which has to update it. Run: {{.command}}",
-		ManagedInstallNoCmdErr:               "lazygit was installed with {{.manager}}, which has to update it.",
-		MajorVersionErr:                      "New version ({{.newVersion}}) has non-backwards compatible changes compared to the current version ({{.currentVersion}})",
-		CouldNotFindBinaryErr:                "Could not find any binary at {{.url}}",
-		UpdateFailedErr:                      "Update failed: {{.errMessage}}",
-		ConfirmQuitDuringUpdateTitle:         "Currently updating",
-		ConfirmQuitDuringUpdate:              "An update is in progress. Are you sure you want to quit?",
+		UpdateCheckFailed:                    "Couldn't check for updates: {{.error}}",
+		UpdateCheckNotPossibleForDevBuild:    "lazygit can't check for updates, because it doesn't know which release this development build ({{.version}}) is based on.",
+		UpdateAlreadyInProgress:              "An update is already in progress.",
+		NoUpdateAvailableTitle:               "No update available",
+		NoUpdateAvailable:                    "You have the latest version ({{.currentVersion}}).",
+		NoUpdateAvailableForDevBuild:         "This development build ({{.currentVersion}}) is based on {{.baseVersion}}. There's no newer release.",
+		UpdateAvailableTitle:                 "Update available",
+		NewVersionAvailable:                  "lazygit {{.newVersion}} is available ({{.releaseNotes}}). You have {{.currentVersion}}.",
+		NewVersionAvailableForDevBuild:       "lazygit {{.newVersion}} is available ({{.releaseNotes}}). You have a development build based on {{.baseVersion}} ({{.currentVersion}}).",
+		UpdateCommandRefusesDevBuild:         "This is a development build ({{.version}}), which 'lazygit update' doesn't replace.",
+		UpdateFolderNotWritable:              "lazygit can't update itself because you don't have write access to {{.folder}}. If you install lazygit in a folder that you can write to, it will keep itself up to date from then on.",
+		UpdateWithPackageManager:             "You installed lazygit with {{.packageManager}}. To update it, run:\n\n  {{.command}}",
+		InstallNowOrUpdateWithPackageManager: "You installed lazygit with {{.packageManager}}. You can install the update now, or update it yourself by running:\n\n  {{.command}}",
+		PackageManagersCanBeSlow:             "Package managers sometimes take a few days to get a new version.",
+		UpdateFromPackageManagerOrRelease:    "If you installed lazygit with a package manager, check whether it has the new version yet. If it doesn't, you can install lazygit from our releases instead, and it will keep itself up to date from then on.",
+		InstallUpdateNow:                     "Install now",
+		CopyUpdateCommand:                    "Copy command",
+		UpdateCommandCopiedToClipboard:       "Command copied to clipboard",
+		OpenInstallationInstructions:         "Open installation instructions",
+		ReleaseNotes:                         "Release notes",
+		InstallingUpdateStatus:               "Installing {{.newVersion}}",
+		UpdateInstalled:                      "lazygit {{.newVersion}} is installed. It takes effect the next time you start lazygit.",
+		UpdateInstallFailed:                  "Couldn't install lazygit {{.newVersion}}: {{.error}}",
+		UpdateAvailableNote:                  "Update available",
+		RestartToUseNewVersion:               "Restart to use {{.newVersion}}",
+		RemindMeTomorrow:                     "Remind me tomorrow",
+		SkipThisVersion:                      "Skip this version",
+		TurnOffUpdateReminders:               "To turn off these reminders, set update.method to never in your config file.",
+		WriteCommitGraphTitle:                "Load commits faster",
+		WriteCommitGraphPrompt:               "Loading the commits took {{.duration}}, because this repository has no commit-graph file ({{.learnMore}}). Creating one would speed this up considerably.\n\nWriting it takes a while in a large repository, but you only need to do it once.",
+		WriteCommitGraphNow:                  "Write commit-graph",
+		DontOfferCommitGraphAgain:            "Don't ask again for this repository",
+		WritingCommitGraphStatus:             "Writing commit-graph",
+		CommitGraphWritten:                   "Commit-graph written",
+		LearnMore:                            "learn more",
 		IntroPopupMessage:                    englishIntroPopupMessage,
 		NonReloadableConfigWarningTitle:      "Config changed",
 		NonReloadableConfigWarning:           englishNonReloadableConfigWarning,
+		IgnoredTrackedConfigFiles:            "Ignored config tracked by git: {{.paths}}",
 		GitconfigParseErr:                    `Gogit failed to parse your gitconfig file due to the presence of unquoted '\' characters. Removing these should fix the issue.`,
-		EditFile:                             `Edit file`,
+		EditFile:                             "Edit file",
 		EditFileTooltip:                      "Open file in external editor.",
-		OpenFile:                             `Open file`,
+		OpenFile:                             "Open file",
 		OpenFileTooltip:                      "Open file in default application.",
 		OpenInEditor:                         "Open in editor",
-		IgnoreFile:                           `Add to .gitignore`,
-		ExcludeFile:                          `Add to .git/info/exclude`,
-		RefreshFiles:                         `Refresh files`,
+		IgnoreFile:                           "Add to .gitignore",
+		ExcludeFile:                          "Add to .git/info/exclude",
+		RefreshFiles:                         "Refresh files",
 		FocusMainView:                        "Focus main view",
-		Merge:                                `Merge`,
+		Merge:                                "Merge",
 		MergeBranchTooltip:                   "View options for merging the selected item into the current branch (regular merge, squash merge)",
 		RegularMergeFastForward:              "Regular merge (fast-forward)",
 		RegularMergeFastForwardTooltip:       "Fast-forward '{{.checkedOutBranch}}' to '{{.selectedBranch}}' without creating a merge commit.",
@@ -1547,19 +1720,65 @@ func EnglishTranslationSet() *TranslationSet {
 		SquashMergeUncommittedTooltip:        "Squash merge '{{.selectedBranch}}' into the working tree.",
 		SquashMergeCommitted:                 "Squash merge and commit",
 		SquashMergeCommittedTooltip:          "Squash merge '{{.selectedBranch}}' into '{{.checkedOutBranch}}' as a single commit.",
-		ConfirmQuit:                          `Are you sure you want to quit?`,
-		SwitchRepo:                           `Switch to a recent repo`,
-		AllBranchesLogGraph:                  `Show/cycle all branch logs`,
-		AllBranchesLogGraphReverse:           `Show/cycle all branch logs (reverse)`,
-		UnsupportedGitService:                `Unsupported git service`,
-		CreatePullRequest:                    `Create pull request`,
-		CopyPullRequestURL:                   `Copy pull request URL to clipboard`,
-		OpenPullRequestInBrowser:             `Open pull request in browser`,
-		OpenPullRequestAtSelectedLine:        `Open pull request at selected line`,
+		CantSquashMergeWithStagedChanges:     "Cannot squash merge while there are staged changes",
+		ConfirmQuit:                          "Are you sure you want to quit?",
+		SwitchRepo:                           "Switch to a recent repo",
+		AllBranchesLogGraph:                  "Show/cycle all branch logs",
+		AllBranchesLogGraphReverse:           "Show/cycle all branch logs (reverse)",
+		UnsupportedGitService:                "Unsupported git service",
+		CreatePullRequest:                    "Create pull request",
+		CopyPullRequestURL:                   "Copy pull request URL to clipboard",
+		OpenPullRequestInBrowser:             "Open pull request in browser",
+		OpenPullRequestAtSelectedLine:        "Open pull request at selected line",
 		OpenPullRequestAtSelectedLineTooltip: "Open the branch's pull request in your browser, at the line the selection is on, so that you can comment on it there. Only pull requests on GitHub are found.",
-		NoPullRequestForBranch:               `No pull request found for this branch`,
-		NoBranchOnRemote:                     `This branch doesn't exist on remote. You need to push it to remote first.`,
-		Fetch:                                `Fetch`,
+		ShowOriginOfLine:                     "Show origin of line",
+		ShowOriginOfLineTooltip:              "Select the commit that last changed the selected line, and select the line in the diff of that commit. This works for deleted lines and context lines, and for an added line that replaces lines: it stands for the most similar of the lines that it replaces, or for all of them if none is similar enough. If several lines are selected, it selects the commit that changed one of them most recently.",
+		ShowOriginOfHunk:                     "Show origin of hunk",
+		ShowOriginOfHunkTooltip:              "Select the commit that last changed the lines of the selected hunk, and select the lines in the diff of that commit. If different commits last changed the lines, select the one that changed them most recently. For a hunk without lines, select the commit that deleted the lines that the other side of the conflict changes.",
+		NotAvailableForConflictBase:          "Not available for the base of a conflict",
+		UnknownOriginOfConflictSide:          "Lazygit can't tell where the lines of this side of the conflict came from",
+		DeletedLinesOfConflictNotFound:       "Couldn't find the lines that this side of the conflict deleted",
+		FindMatchingDiffLine:                 "Find matching diff line",
+		FindMatchingDiffLineTooltip:          "Select the line on the other side of the diff that is most similar to the selected line: for an added line, a deleted line, and for a deleted line, an added line. This finds the line that an added line replaces when the diff doesn't show the two next to each other, for example because the line was moved. Press the key again to go to the next match, and after the last one, back to the line where you started.",
+		FindingMatchingDiffLineStatus:        "Finding matching diff line",
+		NoMatchingDiffLine:                   "No line on the other side of the diff is similar to this line",
+		MatchingDiffLineOfCount:              "Match {{.index}} of {{.count}}",
+		BackAtLineThatSearchStartedFrom:      "Back at the line where the search started",
+		SelectSingleDiffLine:                 "Select a single line",
+		SelectAddedOrDeletedLine:             "Select an added line or a deleted line",
+		ShowCommitMessage:                    "Show commit message",
+		ShowCommitMessageTooltip:             "Show the whole message of the commit in a popup over the diff, without scrolling the diff or changing its selection. While the popup is open, move the mouse over a commit in a list of commits to show that commit's message instead.",
+		CommitMessageOverlayTitle:            "Commit message",
+		OnlyAvailableForCommits:              "Only available for commits",
+		OnlyForCommitsOfCurrentBranch:        "Only available for commits of the current branch",
+		FindingOriginOfLineStatus:            "Finding origin of line",
+		LineAddedInThisDiff:                  "This line was added in the diff shown here",
+		SelectDeletedOrContextLine:           "Select a deleted line or a context line",
+		NotAvailableForThisDiff:              "Not available for this diff",
+		NotAvailableForDeletedLineOfConflict: "Not available for deleted lines of a file with merge conflicts",
+		LineNotCommittedYet:                  "This line hasn't been committed yet",
+		LineOriginNotInList:                  "The commit that last changed this line ({{.commit}}) is not in the list of commits",
+		LineOriginsNotInList:                 "None of the commits that last changed these lines is in the list of commits",
+		WaitingForCommitToLoad:               "Waiting for commit {{.commit}} to load...",
+		WaitingForCommitWithSubjectToLoad:    `Waiting for commit {{.commit}} "{{.subject}}" to load...`,
+		WaitingForCommitsOfLinesToLoad:       "Waiting for the commits that last changed these lines to load...",
+		JumpBack:                             "Jump back",
+		JumpBackTooltip:                      "Go back to where you showed the origin of a line from, selecting its commit and its line again.",
+		JumpForward:                          "Jump forward",
+		JumpForwardTooltip:                   "Go forward again to the origin of a line that you jumped back from, selecting its commit and its line again.",
+		NoJumpToGoBackTo:                     "There is no jump to go back from",
+		NoJumpToGoForwardTo:                  "There is no jump to go forward to",
+		JumpHistoryCommitNotInList:           "Commit {{.commit}} is not in the list of commits any more",
+		FileNotInRepository:                  "{{.path}} is not in this repository",
+		FileNotInAnyRepository:               "{{.path}} is not in a git repository",
+		CantListenForRequests:                "Can't listen for requests at {{.path}}: {{.error}}",
+		CantHandleRequestWhilePopupIsOpen:    "Can't do this while a popup is open in lazygit",
+		CantHandleRequestWhileBusy:           "Can't do this while an operation is in progress in lazygit",
+		CantHandleRequestWhileSubprocessRuns: "Can't do this while lazygit runs another program in its terminal",
+		UnknownRequest:                       "Unknown request; the lazygit that got it may be older than the one that sent it",
+		NoPullRequestForBranch:               "No pull request found for this branch",
+		NoBranchOnRemote:                     "This branch doesn't exist on remote. You need to push it to remote first.",
+		Fetch:                                "Fetch",
 		FetchTooltip:                         "Fetch changes from remote.",
 		CollapseAll:                          "Collapse all files",
 		CollapseAllTooltip:                   "Collapse all directories in the files tree",
@@ -1568,11 +1787,11 @@ func EnglishTranslationSet() *TranslationSet {
 		CollapseParent:                       "Collapse parent directory",
 		CollapseParentTooltip:                "Move selection up to the parent directory and collapse it",
 		DisabledInFlatView:                   "Not available in flat view",
-		FileEnter:                            `Focus file diff / Collapse directory`,
+		FileEnter:                            "Focus file diff / Collapse directory",
 		FileEnterTooltip:                     "If the selected item is a file, focus its diff so you can act on individual hunks or lines. If it is a directory, collapse or expand it.",
-		StageSelectionTooltip:                `Toggle selection staged / unstaged.`,
-		DiscardSelection:                     `Discard`,
-		DiscardSelectionTooltip:              "When unstaged change is selected, discard the change using `git reset`. When staged change is selected, unstage the change.",
+		StageSelectionTooltip:                "Toggle selection staged / unstaged.",
+		DiscardSelection:                     "Discard",
+		DiscardSelectionTooltip:              "Discard the selected change. If it is staged, discard it from both the index and the working tree.",
 		ToggleRangeSelect:                    "Toggle range select",
 		DismissRangeSelect:                   "Dismiss range select",
 		ToggleSelectHunk:                     "Toggle hunk selection",
@@ -1585,26 +1804,27 @@ func EnglishTranslationSet() *TranslationSet {
 		SelectHunk:                           "Select hunks",
 		SelectLineByLine:                     "Select line-by-line",
 		ToggleSelectHunkTooltip:              "Toggle line-by-line vs. hunk selection mode.",
-		ToggleSelectionForPatch:              `Toggle lines in patch`,
-		RemoveSelectionFromPatch:             `Remove lines from commit`,
+		ToggleSelectionForPatch:              "Toggle lines in patch",
+		RemoveSelectionFromPatch:             "Remove lines from commit",
 		RemoveSelectionFromPatchTooltip:      "Remove the selected lines from this commit. This runs an interactive rebase in the background, so you may get a merge conflict if a later commit also changes these lines.",
-		EditHunk:                             `Edit hunk`,
+		EditHunk:                             "Edit hunk",
 		EditHunkTooltip:                      "Edit selected hunk in external editor.",
 		ToggleDiffPane:                       "Switch diff pane",
 		ToggleDiffPaneTooltip:                "Switch to the other focused diff pane.",
-		ReturnToFilesPanel:                   `Return to files panel`,
-		FastForward:                          `Fast-forward`,
+		ReturnToFilesPanel:                   "Return to files panel",
+		FastForward:                          "Fast-forward",
 		FastForwardTooltip:                   "Fast-forward selected branch from its upstream. If the branch has diverged from its upstream because the upstream branch was rewritten, and it has no commits of its own, it is reset to its upstream instead. This needs reflogs to be enabled; a bare repository doesn't keep them by default (core.logAllRefUpdates).",
 		FastForwarding:                       "Fast-forwarding",
 		FoundConflictsTitle:                  "Conflicts!",
 		ViewConflictsMenuItem:                "View conflicts",
-		AbortMenuItem:                        "Abort the %s",
+		AbortOperationMenuItem:               "Abort {{.operation}}",
 		ViewMergeRebaseOptions:               "View merge/rebase options",
 		ViewMergeRebaseOptionsTooltip:        "View options to abort/continue/skip the current merge/rebase.",
 		ViewMergeOptions:                     "View merge options",
 		ViewRebaseOptions:                    "View rebase options",
 		ViewCherryPickOptions:                "View cherry-pick options",
 		ViewRevertOptions:                    "View revert options",
+		ViewApplyPatchesOptions:              "View 'am' options",
 		NotMergingOrRebasing:                 "You are currently neither rebasing nor merging",
 		AlreadyRebasing:                      "Can't perform this action during a rebase",
 		NotMidRebase:                         "This action only works during an interactive rebase",
@@ -1617,6 +1837,7 @@ func EnglishTranslationSet() *TranslationSet {
 		RebaseOptionsTitle:                   "Rebase options",
 		CherryPickOptionsTitle:               "Cherry-pick options",
 		RevertOptionsTitle:                   "Revert options",
+		ApplyPatchesOptionsTitle:             "Applying patches",
 		CommitSummaryTitle:                   "Commit summary",
 		CommitDescriptionTitle:               "Commit description",
 		CommitDescriptionSubTitle:            "Press {{.togglePanelKeyBinding}} to toggle focus, {{.commitMenuKeybinding}} to open menu",
@@ -1633,7 +1854,7 @@ func EnglishTranslationSet() *TranslationSet {
 		SecondaryTitle:                       "Secondary",
 		ReflogCommitsTitle:                   "Reflog",
 		GlobalTitle:                          "Global keybindings",
-		ConflictsResolved:                    "All merge conflicts resolved. Continue the %s?",
+		ContinueAfterConflictsResolved:       "All merge conflicts resolved. Continue {{.operation}}?",
 		Continue:                             "Continue",
 		UnstagedFilesAfterConflictsResolved:  "Files have been modified since conflicts were resolved. Auto-stage them and continue?",
 		Keybindings:                          "Keybindings",
@@ -1655,6 +1876,8 @@ func EnglishTranslationSet() *TranslationSet {
 		FwdLocalOnlyCommits:                  "Cannot fast-forward '{{.branchName}}' because it has commits which were never on its remote branch",
 		FwdUncommittedChanges:                "Cannot fast-forward '{{.branchName}}' because the worktree it is checked out in has uncommitted changes",
 		FwdBranchRebasingOrBisecting:         "Cannot fast-forward '{{.branchName}}' because it is being rebased or bisected in worktree {{.worktreeName}}",
+		FwdBranchBeingCheckedOut:             "Cannot fast-forward '{{.branchName}}' while it is being checked out",
+		FwdCheckoutChangedDuringFetch:        "Cannot fast-forward '{{.branchName}}' because it was checked out or switched away from while its upstream branch was being fetched",
 		PullRequestNoUpstream:                "Cannot open a pull request for a branch with no upstream",
 		PullRequestChecksPassing:             "Passing",
 		PullRequestChecksPending:             "Pending",
@@ -1666,6 +1889,7 @@ func EnglishTranslationSet() *TranslationSet {
 		PendingRebaseTodosSectionHeader:      "Pending rebase todos",
 		PendingCherryPicksSectionHeader:      "Pending cherry-picks",
 		PendingRevertsSectionHeader:          "Pending reverts",
+		PendingPatchesSectionHeader:          "Pending patches",
 		CommitsSectionHeader:                 "Commits",
 		MoveCommitsHere:                      "drop here",
 		MovingCommitsHere:                    "moving commits here",
@@ -1673,6 +1897,7 @@ func EnglishTranslationSet() *TranslationSet {
 		RewordNotSupported:                   "Rewording commits while interactively rebasing is not currently supported",
 		ChangingThisActionIsNotAllowed:       "Changing this kind of rebase todo entry is not allowed",
 		NotAllowedMidCherryPickOrRevert:      "This action is not allowed while cherry-picking or reverting",
+		NotAllowedWhileApplyingPatches:       "This action is not allowed while applying patches",
 		PickIsOnlyAllowedDuringRebase:        "This action is only allowed while rebasing",
 		DroppingMergeRequiresSingleSelection: "Dropping a merge commit requires a single selected item",
 		CherryPickCopy:                       "Copy (cherry-pick)",
@@ -1681,8 +1906,6 @@ func EnglishTranslationSet() *TranslationSet {
 		SureCherryPick:                       "Are you sure you want to cherry-pick the {{.numCommits}} copied commit(s) onto this branch?",
 		CherryPick:                           "Cherry-pick",
 		CannotCherryPickNonCommit:            "Cannot cherry-pick this kind of todo item",
-		Donate:                               "Donate",
-		AskQuestion:                          "Ask Question",
 		PrevHunk:                             "Go to previous hunk",
 		NextHunk:                             "Go to next hunk",
 		PrevFileInDiff:                       "Go to previous file",
@@ -1727,6 +1950,13 @@ func EnglishTranslationSet() *TranslationSet {
 		LowercaseMergingStatus:               "merging",        // lowercase because it shows up in parentheses
 		LowercaseCherryPickingStatus:         "cherry-picking", // lowercase because it shows up in parentheses
 		LowercaseRevertingStatus:             "reverting",      // lowercase because it shows up in parentheses
+		RebaseOperationName:                  "the rebase",
+		MergeOperationName:                   "the merge",
+		CherryPickOperationName:              "the cherry-pick",
+		RevertOperationName:                  "the revert",
+		ApplyPatchesOperationName:            "applying patches",
+		LowercaseApplyingPatchesStatus:       "applying patches", // lowercase because it shows up in parentheses
+		ApplyingPatchesStatus:                "Applying patches",
 		AmendingStatus:                       "Amending",
 		CherryPickingStatus:                  "Cherry-picking",
 		UndoingStatus:                        "Undoing",
@@ -1780,7 +2010,12 @@ func EnglishTranslationSet() *TranslationSet {
 		DiscardChangesTitle:                  "Discard changes",
 		Cancel:                               "Cancel",
 		DiscardAllChanges:                    "Discard all changes",
-		DiscardUnstagedChanges:               "Discard unstaged changes",
+		DiscardUnstagedChanges:               "Discard only unstaged changes",
+		DiscardOnlyStagedChanges:             "Discard only staged changes",
+		DiscardUnstagedInSectionPrompt:       "Are you sure you want to discard the unstaged changes in '{{.path}}'? This can't be undone.",
+		DiscardStagedInSectionPrompt:         "Are you sure you want to discard the staged changes in '{{.path}}' from both the index and the working tree? This can't be undone.",
+		DiscardUnstagedInSectionTooltip:      "Discard the unstaged changes of the selected items.",
+		DiscardStagedInSectionTooltip:        "Discard the staged changes of the selected items, from both the index and the working tree.",
 		DiscardAllChangesToAllFiles:          "Nuke working tree",
 		DiscardAnyUnstagedChanges:            "Discard unstaged changes",
 		DiscardUntrackedFiles:                "Discard untracked files",
@@ -1795,7 +2030,7 @@ func EnglishTranslationSet() *TranslationSet {
 		ResetMixedTooltip:                    "Reset HEAD to the chosen commit, and keep the changes between the current and chosen commit as unstaged changes.",
 		ResetHardTooltip:                     "Reset HEAD to the chosen commit, and discard all changes between the current and chosen commit, as well as all current modifications in the working tree.",
 		ResetHardConfirmation:                "Are you sure you want to do a hard reset? This will discard all uncommitted changes (both staged and unstaged), which is not undoable.",
-		ViewResetOptions:                     `Reset`,
+		ViewResetOptions:                     "Reset",
 		FileResetOptionsTooltip:              "View reset options for working tree (e.g. nuking the working tree).",
 		FixupTooltip:                         "Meld the selected commit into the commit below it. Similar to squash, but the selected commit's message will be discarded.",
 		CreateFixupCommit:                    "Create fixup commit",
@@ -1808,9 +2043,9 @@ func EnglishTranslationSet() *TranslationSet {
 		FixupMenu_AmendWithoutChanges:        "amend! commit without changes (pure reword)",
 		FixupMenu_AmendWithoutChangesTooltip: "Lets you change the commit message of another commit without changing its content.",
 		SquashAboveCommits:                   "Apply fixup commits",
-		SquashAboveCommitsTooltip:            `Squash all 'fixup!' commits, either above the selected commit, or all in current branch (autosquash).`,
-		SquashCommitsAboveSelectedTooltip:    `Squash all 'fixup!' commits above the selected commit (autosquash).`,
-		SquashCommitsInCurrentBranchTooltip:  `Squash all 'fixup!' commits in the current branch (autosquash).`,
+		SquashAboveCommitsTooltip:            "Squash all 'fixup!' commits, either above the selected commit, or all in current branch (autosquash).",
+		SquashCommitsAboveSelectedTooltip:    "Squash all 'fixup!' commits above the selected commit (autosquash).",
+		SquashCommitsInCurrentBranchTooltip:  "Squash all 'fixup!' commits in the current branch (autosquash).",
 		SquashCommitsInCurrentBranch:         "In current branch",
 		SquashCommitsAboveSelectedCommit:     "Above the selected commit",
 		CannotSquashCommitsInCurrentBranch:   "Cannot squash commits in current branch: the HEAD commit is a merge commit or is present on the main branch.",
@@ -1818,7 +2053,7 @@ func EnglishTranslationSet() *TranslationSet {
 		ExecuteShellCommandTooltip:           "Bring up a prompt where you can enter a shell command to execute.",
 		ShellCommand:                         "Shell command:",
 		CommitChangesWithoutHook:             "Commit changes without pre-commit hook",
-		ResetTo:                              `Reset to`,
+		ResetTo:                              "Reset to",
 		PressEnterToReturn:                   "Press enter to return to lazygit",
 		ViewStashOptions:                     "View stash options",
 		ViewStashOptionsTooltip:              "View stash options (e.g. stash all, stash staged, stash unstaged).",
@@ -1849,24 +2084,24 @@ func EnglishTranslationSet() *TranslationSet {
 		EmptyPatchError:                      "Patch is still empty. Add some files or lines to your patch first.",
 		FocusCommitFileDiff:                  "Focus file diff / Toggle directory",
 		FocusCommitFileDiffTooltip:           "If a file is selected, focus its diff so you can act on individual lines. If it is a directory, collapse or expand it.",
-		ResetCustomPatch:                     `Reset custom patch`,
+		ResetCustomPatch:                     "Reset custom patch",
 		ExitFocusedMainView:                  "Exit back to side panel",
-		EnterUpstream:                        `Enter upstream as '<remote> <branchname>'`,
+		EnterUpstream:                        "Enter upstream as '<remote> <branchname>'",
 		EnterUpstreamNewBranch:               `Enter upstream as '<remote> <branchname>' — new upstream branch will be created`,
 		InvalidUpstream:                      "Invalid upstream. Must be in the format '<remote> <branchname>'",
-		NewRemote:                            `New remote`,
-		NewRemoteName:                        `New remote name:`,
-		NewRemoteUrl:                         `New remote url:`,
-		AddForkRemoteUsername:                `Fork owner (username/org). Use username:branch to check out a branch`,
-		AddForkRemote:                        `Add fork remote`,
-		AddForkRemoteTooltip:                 `Quickly add a fork remote by replacing the owner in the origin URL and optionally check out a branch from new remote.`,
-		IncompatibleForkAlreadyExistsError:   `Remote {{.remoteName}} already exists and has different URL`,
+		NewRemote:                            "New remote",
+		NewRemoteName:                        "New remote name:",
+		NewRemoteUrl:                         "New remote url:",
+		AddForkRemoteUsername:                "Fork owner (username/org). Use username:branch to check out a branch",
+		AddForkRemote:                        "Add fork remote",
+		AddForkRemoteTooltip:                 "Quickly add a fork remote by replacing the owner in the origin URL and optionally check out a branch from new remote.",
+		IncompatibleForkAlreadyExistsError:   "Remote {{.remoteName}} already exists and has different URL",
 		NoOriginRemote:                       "Action needs 'origin' remote",
 		ViewBranches:                         "View branches",
-		EditRemoteName:                       `Enter updated remote name for {{.remoteName}}:`,
-		EditRemoteUrl:                        `Enter updated remote url for {{.remoteName}}:`,
-		RemoveRemote:                         `Remove remote`,
-		RemoveRemoteTooltip:                  `Remove the selected remote. Any local branches tracking a remote branch from the remote will be unaffected.`,
+		EditRemoteName:                       "Enter updated remote name for {{.remoteName}}:",
+		EditRemoteUrl:                        "Enter updated remote url for {{.remoteName}}:",
+		RemoveRemote:                         "Remove remote",
+		RemoveRemoteTooltip:                  "Remove the selected remote. Any local branches tracking a remote branch from the remote will be unaffected.",
 		RemoveRemotePrompt:                   "Are you sure you want to remove remote?",
 		DeleteRemoteBranch:                   "Delete remote branch",
 		DeleteRemoteBranches:                 "Delete remote branches",
@@ -1946,8 +2181,18 @@ func EnglishTranslationSet() *TranslationSet {
 		CycleDiffRenderersReverse:        "Cycle diff renderers (reverse)",
 		CycleDiffRenderersReverseTooltip: "Choose the previous renderer in the list of configured diff renderers.",
 		CycleDiffRenderersDisabledReason: "No other diff renderers configured",
+		CycleLogs:                        "Cycle logs",
+		CycleLogsTooltip:                 "Choose the next log in the list of configured logs.",
+		CycleLogsReverse:                 "Cycle logs (reverse)",
+		CycleLogsReverseTooltip:          "Choose the previous log in the list of configured logs.",
+		CycleLogsDisabledReason:          "No other logs configured",
 		SelectedDiffRenderers:            "Diff renderer: {{.name}} ({{.current}} of {{.total}})",
-		DefaultDiffRendererName:          "(default)",
+		RawGitDiffRendererName:           "(raw git diff)",
+		DiffHeaderNewFile:                "new file",
+		DiffHeaderDeletedFile:            "deleted",
+		DiffHeaderBinaryFile:             "binary file",
+		DiffHeaderCopiedFile:             "copied from {{.path}}",
+		DiffHeaderModeChange:             "mode {{.oldMode}} → {{.newMode}}",
 		ExternalDiffDiffRendererName:     "(external diff)",
 		StartSearch:                      "Search the current view by text",
 		StartFilter:                      "Filter the current view by text",
@@ -1979,6 +2224,9 @@ func EnglishTranslationSet() *TranslationSet {
 		GotoTop:                          "Scroll to top",
 		GotoBottom:                       "Scroll to bottom",
 		FilteringBy:                      "Filtering by",
+		FilteringByLines:                 "Filtering by lines {{.start}}-{{.end}} of '{{.path}}'",
+		FilterLinesNotCommitted:          "Lines {{.start}}-{{.end}} of {{.path}} haven't been committed yet. Showing the history of the whole file instead.",
+		CantFilterByLines:                "Can't show the history of lines {{.start}}-{{.end}} of {{.path}}: {{.error}}\n\nShowing the history of the whole file instead.",
 		ResetInParentheses:               "(Reset)",
 		OpenFilteringMenu:                "View filter options",
 		OpenFilteringMenuTooltip:         "View options for filtering the commit log, so that only commits matching the filter are shown.",
@@ -2010,8 +2258,10 @@ func EnglishTranslationSet() *TranslationSet {
 		CopyCommitHashToClipboard:                "Copy abbreviated commit hash to clipboard",
 		CommitHash:                               "Commit hash",
 		CommitURL:                                "Commit URL",
+		CopyCommitMessageToClipboard:             "Copy commit message to clipboard",
 		PasteCommitMessageFromClipboard:          "Paste commit message from clipboard",
 		SurePasteCommitMessage:                   "Pasting will overwrite the current commit message, continue?",
+		ClearCommitMessage:                       "Clear commit message",
 		CommitMessage:                            "Commit message (subject and body)",
 		CommitMessageBody:                        "Commit message body",
 		CommitSubject:                            "Commit subject",
@@ -2021,12 +2271,17 @@ func EnglishTranslationSet() *TranslationSet {
 		CopyCommitAttributeToClipboardTooltip:    "Copy commit attribute to clipboard (e.g. hash, URL, diff, message, author).",
 		CopyBranchNameToClipboard:                "Copy branch name to clipboard",
 		CopyTagToClipboard:                       "Copy tag to clipboard",
+		CopyRemoteNameToClipboard:                "Copy remote name to clipboard",
+		CopyStashRefToClipboard:                  "Copy stash ref to clipboard",
+		CopyWorktreeNameToClipboard:              "Copy worktree name to clipboard",
 		CopyPathToClipboard:                      "Copy path to clipboard",
 		CopySelectedDiffLinesToClipboard:         "Copy selected diff lines to clipboard",
 		SelectedDiffLinesCopiedToast:             "Selected diff lines copied to clipboard",
 		SelectionNotFoundInDiffToast:             "Nothing in the selection could be found in the diff",
 		DiffLinesFileNotFound:                    "Can't find the file '{{.path}}' that the selected lines belong to",
 		DiffLinesNotFound:                        "Can't find the selected lines in the diff of '{{.path}}'",
+		DiffLinesOfConflictedFile:                "Can't stage or discard individual lines of '{{.path}}', because it has merge conflicts. Resolve them, and then stage the whole file.",
+		DiscardStagedLinesBlocked:                "Can't discard the staged changes of {{.paths}}, because there are unstaged changes in the same place. Stage or discard those first.",
 		CommitNotInCommitsPanel:                  "Can't find commit {{.hash}} in the commits panel",
 		CommitPrefixPatternError:                 "Error in commitPrefix pattern",
 		NoFilesStagedTitle:                       "No files staged",
@@ -2036,7 +2291,7 @@ func EnglishTranslationSet() *TranslationSet {
 		BranchUnknown:                            "Branch unknown",
 		HeadDetachedAt:                           "HEAD detached at {{.hash}}",
 		DiscardChangeTitle:                       "Discard change",
-		DiscardChangePrompt:                      "Are you sure you want to discard this change (git reset)? It is irreversible.\nTo disable this dialogue set the config key of 'gui.skipDiscardChangeWarning' to true",
+		DiscardChangePrompt:                      "Are you sure you want to discard this change? It is irreversible.\nTo disable this dialog set the config key of 'gui.skipDiscardChangeWarning' to true",
 		DiscardLinesFromCommitTitle:              "Discard lines from commit",
 		DiscardLinesFromCommitPrompt:             "Are you sure you want to discard the selected lines from this commit?",
 		DiscardLinesFromCommitPromptWithReset:    "Are you sure you want to discard the selected lines from this commit?\n\nNote: This will reset the active custom patch!",
@@ -2097,6 +2352,7 @@ func EnglishTranslationSet() *TranslationSet {
 		PatchCopiedToClipboard:                   "Patch copied to clipboard",
 		MessageCopiedToClipboard:                 "Message copied to clipboard",
 		CopiedToClipboard:                        "copied to clipboard",
+		ItemsCopiedToClipboard:                   "{{.count}} items copied to clipboard",
 		ErrCannotEditDirectory:                   "Cannot edit directories: you can only edit individual files",
 		ErrCannotCopyContentOfDirectory:          "Cannot copy content of directories: you can only copy content of individual files",
 		ErrStageDirWithInlineMergeConflicts:      "Cannot stage/unstage directory containing files with inline merge conflicts. Please fix up the merge conflicts first",
@@ -2105,6 +2361,7 @@ func EnglishTranslationSet() *TranslationSet {
 		ErrWorktreeMovedOrRemoved:                "Cannot find worktree. It might have been moved or removed ¯\\_(ツ)_/¯",
 		CantSwitchWhileOperationInProgress:       "Can't switch repositories while an operation is in progress",
 		ToggleShowCommandLog:                     "Toggle show/hide command log",
+		SidePanelResizeHint:                      "Drag to resize | Double-click to reset",
 		FocusCommandLog:                          "Focus command log",
 		CommandLogHeader:                         "You can hide/focus this panel by pressing '%s'\n",
 		RandomTip:                                "Random tip",
@@ -2116,6 +2373,9 @@ func EnglishTranslationSet() *TranslationSet {
 		DecreaseContextInDiffView:                "Decrease diff context size",
 		DecreaseContextInDiffViewTooltip:         "Decrease the amount of the context shown around changes in the diff view.\n\nThe default can be changed in the config file with the key 'git.diffContextSize'.",
 		DiffContextSizeChanged:                   "Changed diff context size to %d",
+		ToggleWholeFileInDiffView:                "Toggle whole-file context",
+		ToggleWholeFileInDiffViewTooltip:         "Toggle whether the diff view shows the whole file around each change, instead of as many lines as the diff context size.",
+		ShowingWholeFilesInDiffView:              "Showing whole files",
 		IncreaseRenameSimilarityThresholdTooltip: "Increase the similarity threshold for a deletion and addition pair to be treated as a rename.\n\nThe default can be changed in the config file with the key 'git.renameSimilarityThreshold'.",
 		IncreaseRenameSimilarityThreshold:        "Increase rename similarity threshold",
 		DecreaseRenameSimilarityThresholdTooltip: "Decrease the similarity threshold for a deletion and addition pair to be treated as a rename.\n\nThe default can be changed in the config file with the key 'git.renameSimilarityThreshold'.",
@@ -2133,12 +2393,33 @@ func EnglishTranslationSet() *TranslationSet {
 		MustSpecifyOriginError:                   "Must specify a remote if specifying a branch",
 		GitOutput:                                "Git output:",
 		GitCommandFailed:                         "Git command failed. Check command log for details (open with %s)",
-		AbortTitle:                               "Abort %s",
-		AbortPrompt:                              "Are you sure you want to abort the current %s?",
+		AbortOperationTitle:                      "Abort {{.operation}}",
+		AbortOperationPrompt:                     "Are you sure you want to abort {{.operation}}?",
+		AbortOperationDiscardsChangesPrompt:      "Aborting {{.operation}} also discards the unstaged changes of these files. Are you sure?",
 		OpenLogMenu:                              "View log options",
 		OpenLogMenuTooltip:                       "View options for commit log e.g. changing sort order, hiding the git graph, showing the whole git graph.",
 		LogMenuTitle:                             "Commit Log Options",
-		ToggleShowGitGraphAll:                    "Toggle show whole git graph (pass the `--all` flag to `git log`)",
+		ShowOtherBranches:                        "Show other branches ({{.branches}})",
+		ShowOtherBranchesTooltip:                 "Show or hide the commits of other branches in the commit log.\n\nThe default can be changed in the config file with the key 'git.log.showWholeGraph'.",
+		OtherBranchesUpstream:                    "upstream of the checked-out branch",
+		OtherBranchesLocal:                       "local branches",
+		OtherBranchesLocalAndUpstreams:           "local branches and their upstreams",
+		OtherBranchesLocalAndRemote:              "local and remote branches",
+		OtherBranchesAll:                         "all branches and tags",
+		WhichOtherBranchesToShow:                 "Which other branches to show",
+		WhichOtherBranchesToShowTooltip:          "Choose which branches the commit log shows besides the checked-out one, and show them.\n\nThe default can be changed in the config file with the key 'git.log.wholeGraphBranches'.",
+		ToggleShowInGraph:                        "Show/hide in commit graph",
+		ToggleShowInGraphTooltip:                 "Toggle showing the commits of the selected items in the commits panel, also while the whole git graph is off.",
+		ShowUpstreamInGraph:                      "Show {{.upstream}} in commit graph",
+		HandPickedRefs:                           "Hand-picked branches and tags",
+		HandPickedRefsTooltip:                    "The branches and tags that you picked for the commits panel to show, with '{{.action}}' in their panels. Choose one of them to stop showing it.",
+		HandPickedRefsPrompt:                     "Choose a branch or tag to stop showing it in the commits panel.",
+		NoHandPickedRefs:                         "You haven't picked any branches or tags for the commits panel to show. Pick them with '{{.action}}' in their panels.",
+		HandPickedLocalBranch:                    "local branch",
+		HandPickedRemoteBranch:                   "remote branch",
+		HandPickedTag:                            "tag",
+		RemoveAllHandPickedRefs:                  "Stop showing all of them",
+		CantShowWholeGraphOfLineRange:            "Can't show the whole git graph while filtering by a range of lines",
 		ShowGitGraph:                             "Show git graph",
 		ShowGitGraphTooltip:                      "Show or hide the git graph in the commit log.\n\nThe default can be changed in the config file with the key 'git.log.showGraph'.",
 		SortOrder:                                "Sort order",
@@ -2189,6 +2470,7 @@ func EnglishTranslationSet() *TranslationSet {
 		MustStageFilesAffectedByPatchTitle:       "Must stage files",
 		MustStageFilesAffectedByPatchWarning:     "Applying a patch to the index requires staging the unstaged files that are affected by the patch. Note that you might get conflicts when applying the patch. Continue?",
 		NoMatchesFor:                             "No matches for '%s' %s",
+		NoMatchesYetFor:                          "No matches for '{{.searchString}}' yet, loading commits... {{.exitSearchMode}}",
 		ExitSearchMode:                           "%s: Exit search mode",
 		ExitTextFilterMode:                       "%s: Exit filter mode",
 		MatchesFor:                               "matches for '%s' (%d of %d) %s", // lowercase because it's after other text
@@ -2265,6 +2547,8 @@ func EnglishTranslationSet() *TranslationSet {
 		RangeSelectUp:                            "Range select up",
 		RangeSelectDown:                          "Range select down",
 		RangeSelectNotSupported:                  "Action does not support range selection, please select a single item",
+		NotSupportedForPatchFromMergeCommit:      "Not supported for a patch from a merge commit",
+		CannotMovePatchToMergeCommit:             "Cannot move a patch to a merge commit",
 		NoItemSelected:                           "No item selected",
 		SelectedItemIsNotABranch:                 "Selected item is not a branch",
 		SelectedItemDoesNotHaveFiles:             "Selected item does not have files to view",
@@ -2329,7 +2613,8 @@ func EnglishTranslationSet() *TranslationSet {
 			MoveCommitDown:                   "Move commit down",
 			CustomCommand:                    "Custom command",
 			DiscardAllChangesInFile:          "Discard all changes in selected file(s)",
-			DiscardAllUnstagedChangesInFile:  "Discard all unstaged changes selected file(s)",
+			DiscardAllUnstagedChangesInFile:  "Discard all unstaged changes in selected file(s)",
+			DiscardAllStagedChangesInFile:    "Discard all staged changes in selected file(s)",
 			StageFile:                        "Stage file",
 			StageResolvedFiles:               "Stage files whose merge conflicts were resolved",
 			UnstageFile:                      "Unstage file",
@@ -2410,6 +2695,7 @@ func EnglishTranslationSet() *TranslationSet {
 			BisectSkip:                       "Bisect skip",
 			BisectMark:                       "Bisect mark",
 			AddWorktree:                      "Add worktree",
+			WriteCommitGraph:                 "Write commit-graph",
 		},
 		Bisect: Bisect{
 			Mark:                        "Mark current commit (%s) as %s",
@@ -2513,6 +2799,17 @@ keybinding:
 keybinding:
   universal:
     confirmInEditor: [<alt+enter>, <ctrl+s>]
+`,
+			"0.69.0": `- The files panel now shows the files with unstaged changes and the files with staged changes in two separate sections. A file that has both appears in both sections, and the main view shows only the changes of the selected row's section. If you prefer the single list of files, you can get it back by adding the following to your config:
+
+gui:
+  separateStagedAndUnstagedFiles: false
+
+- The whole git graph (ctrl+L -> 'Show other branches' in the commits view) now shows only the local branches and their upstreams by default, rather than all local and remote branches and all tags; in a repository with many remote branches, that was too much to be useful. If you want to see all of them again, you can do so by adding the following to your config:
+
+git:
+  log:
+    wholeGraphBranches: all
 `,
 		},
 	}

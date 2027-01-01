@@ -146,6 +146,16 @@ type IFilterableContext interface {
 	IsFilterableContext()
 }
 
+// A searchable context whose model can grow at the end, and that can search
+// just the part that was added
+type IAppendableSearchableContext interface {
+	ISearchableContext
+
+	// ModelSearchResultsFrom is ModelSearchResults for the model items from
+	// index start on
+	ModelSearchResultsFrom(start int, searchStr string, caseSensitive bool) []gocui.SearchPosition
+}
+
 type ISearchableContext interface {
 	Context
 	ISearchHistoryContext
@@ -156,7 +166,10 @@ type ISearchableContext interface {
 	ClearSearchString()
 	IsSearching() bool
 	IsSearchableContext()
-	RenderSearchStatus(int, int)
+	// RenderSearchStatus shows that the match with the given index is the
+	// current one of total matches. If there are none, moreToLoad says whether
+	// more items of the context are still to come.
+	RenderSearchStatus(index int, total int, moreToLoad bool)
 
 	// This must be implemented by each concrete context. Return nil if not searching the model.
 	ModelSearchResults(searchStr string, caseSensitive bool) []gocui.SearchPosition
@@ -286,8 +299,12 @@ type DiffPaneContext interface {
 // of a commit's diff can be had without fetching the whole thing. pane says which of
 // the two main panes is asking, since a panel can show a different diff in each — the
 // files panel shows the unstaged changes in one and the staged ones in the other.
+//
+// PlainDiffLoader must be called on the UI thread, since what the panel shows decides
+// which diff it is. It returns a function that gets the diff, which runs git, and may
+// be called on any goroutine.
 type FocusedMainViewDiffSource interface {
-	PlainDiff(pane DiffPaneContext, paths []string) string
+	PlainDiffLoader(pane DiffPaneContext, paths []string) func() string
 }
 
 // FocusedMainViewActions describes what a side panel does when the user acts on a
@@ -338,9 +355,13 @@ type IListContext interface {
 	IsListContext() // used for type switch
 	RangeSelectEnabled() bool
 	RenderOnlyVisibleLines() bool
+	// RenderAfterLayout renders the context after the next layout, once,
+	// however often it is called before then
+	RenderAfterLayout()
 	SetNeedRerenderVisibleLines()
 
 	IndexForGotoBottom() int
+	IndexForGotoTop() int
 }
 
 type IViewTrait interface {
@@ -355,6 +376,9 @@ type IViewTrait interface {
 	ViewPortYBounds() (int, int)
 	ScrollLeft()
 	ScrollRight()
+	ScrollLeftBy(amount int)
+	ScrollRightBy(amount int)
+	ClampOriginXToContent()
 	ScrollUp(value int)
 	ScrollDown(value int)
 	PageDelta() int
@@ -382,7 +406,7 @@ type OnFocusLostOpts struct {
 type ContextKey string
 
 type KeybindingsOpts struct {
-	GetKeys func(keys config.Keybinding) []gocui.Key
+	GetKeys func(keys config.Keybinding) []BindingKey
 	Config  config.KeybindingConfig
 	Guards  KeybindingGuards
 }

@@ -9,8 +9,7 @@ import (
 
 func NewDummyUpdater() *updates.Updater {
 	newAppConfig := config.NewDummyAppConfig()
-	dummyUpdater, _ := updates.NewUpdater(common.NewDummyCommon(), newAppConfig)
-	return dummyUpdater
+	return updates.NewUpdater(common.NewDummyCommon(), newAppConfig)
 }
 
 // NewDummyGui creates a new dummy GUI for testing

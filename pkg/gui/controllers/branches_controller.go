@@ -51,8 +51,7 @@ func (self *BranchesController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 			Keys:    opts.GetKeys(opts.Config.Universal.Select),
 			Handler: self.withItem(self.press),
 			GetDisabledReason: self.require(
-				self.singleItemSelected(),
-				self.notPulling,
+				self.singleItemSelected(self.c.Helpers().Refs.CheckoutDisabledReason),
 			),
 			Description:     self.c.Tr.Checkout,
 			Tooltip:         self.c.Tr.CheckoutTooltip,
@@ -115,11 +114,13 @@ func (self *BranchesController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 			Description: self.c.Tr.CheckoutPreviousBranch,
 		},
 		{
-			Keys:              opts.GetKeys(opts.Config.Branches.ForceCheckoutBranch),
-			Handler:           self.forceCheckout,
-			GetDisabledReason: self.require(self.singleItemSelected()),
-			Description:       self.c.Tr.ForceCheckout,
-			Tooltip:           self.c.Tr.ForceCheckoutTooltip,
+			Keys:    opts.GetKeys(opts.Config.Branches.ForceCheckoutBranch),
+			Handler: self.forceCheckout,
+			GetDisabledReason: self.require(
+				self.singleItemSelected(self.c.Helpers().Refs.CheckoutDisabledReason),
+			),
+			Description: self.c.Tr.ForceCheckout,
+			Tooltip:     self.c.Tr.ForceCheckoutTooltip,
 		},
 		{
 			Keys:              opts.GetKeys(opts.Config.Universal.Remove),
@@ -160,6 +161,13 @@ func (self *BranchesController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 			Handler:           self.withItem(self.createTag),
 			GetDisabledReason: self.require(self.singleItemSelected()),
 			Description:       self.c.Tr.NewTag,
+		},
+		{
+			Keys:              opts.GetKeys(opts.Config.Branches.ToggleShowInGraph),
+			Handler:           self.withItems(self.toggleShowInGraph),
+			GetDisabledReason: self.require(self.itemRangeSelected(self.branchesAreReal)),
+			Description:       self.c.Tr.ToggleShowInGraph,
+			Tooltip:           self.c.Tr.ToggleShowInGraphTooltip,
 		},
 		{
 			Keys:        opts.GetKeys(opts.Config.Branches.SortOrder),
@@ -209,7 +217,7 @@ func (self *BranchesController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 		{
 			Keys:              opts.GetKeys(opts.Config.Universal.Pull),
 			Handler:           opts.Guards.NoPopupPanel(self.withItem(self.pull)),
-			GetDisabledReason: self.require(self.singleItemSelected(self.notPushingOrPulling, self.branchHasWorktree)),
+			GetDisabledReason: self.require(self.singleItemSelected(self.notPushingOrPulling, self.branchHasWorktree, self.notCheckingOutInWorktree)),
 			Description:       self.c.Tr.PullSelectedBranch,
 			Tooltip:           self.c.Tr.PullSelectedBranchTooltip,
 		},
@@ -219,32 +227,28 @@ func (self *BranchesController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 func (self *BranchesController) GetOnRenderToMain() func() {
 	return func() {
 		self.c.Helpers().Diff.WithDiffModeCheck(func() {
-			var task types.UpdateTask
 			branch := self.context().GetSelected()
 			if branch == nil {
-				task = types.NewRenderStringTask(self.c.Tr.NoBranchesThisRepo)
-			} else {
-				cmdObj := self.c.Git().Branch.GetGraphCmdObj(branch.FullRefName())
-
-				rendererTask := types.NewRunDiffRendererTask(cmdObj.GetCmd())
-				task = rendererTask
-
-				pr, ok := self.c.Helpers().Host.PullRequestForBranch(branch.Name)
-				if ok && presentation.ShouldShowPrForBranch(pr, branch.Name, self.c.UserConfig()) {
-					header := presentation.FormatPullRequestHeader(pr, self.c.Tr)
-					rendererTask.Prefix = types.PrefixForWidth(func(width int) string {
-						return header + strings.Repeat("─", width) + "\n"
-					})
-				}
+				self.c.RenderToMainViews(types.RefreshMainOpts{
+					Pair: self.c.MainViewPairs().Normal,
+					Main: &types.ViewUpdateOpts{
+						Title: self.c.Tr.LogTitle,
+						Task:  types.NewRenderStringTask(self.c.Tr.NoBranchesThisRepo),
+					},
+				})
+				return
 			}
 
-			self.c.RenderToMainViews(types.RefreshMainOpts{
-				Pair: self.c.MainViewPairs().Normal,
-				Main: &types.ViewUpdateOpts{
-					Title: self.c.Tr.LogTitle,
-					Task:  task,
-				},
-			})
+			var prefix types.Prefix
+			pr, ok := self.c.Helpers().Host.PullRequestForBranch(branch.Name)
+			if ok && presentation.ShouldShowPrForBranch(pr, branch.Name, self.c.UserConfig()) {
+				header := presentation.FormatPullRequestHeader(pr, self.c.Tr)
+				prefix = types.PrefixForWidth(func(width int) string {
+					return header + strings.Repeat("─", width) + "\n"
+				})
+			}
+
+			self.c.Helpers().BranchLog.RenderLog(branch, self.c.Tr.LogTitle, prefix)
 		})
 	}
 }
@@ -304,6 +308,20 @@ func (self *BranchesController) viewUpstreamOptions(selectedBranch *models.Branc
 			})
 		},
 		DisabledReason: disabledReason,
+	}
+
+	upstreamBranch := &models.RemoteBranch{RemoteName: selectedBranch.UpstreamRemote, Name: selectedBranch.UpstreamBranch}
+	showUpstreamInGraphItem := &types.MenuItem{
+		LabelColumns: []string{utils.ResolvePlaceholderString(
+			self.c.Tr.ShowUpstreamInGraph,
+			map[string]string{"upstream": upstream},
+		)},
+		Widget: types.MakeMenuCheckBox(self.c.Model().HandPickedRefs.Includes(upstreamBranch)),
+		OnPress: func() error {
+			self.c.Helpers().HandPickedRefs.Toggle([]models.Ref{upstreamBranch})
+			return nil
+		},
+		Keys: menuKey('e'),
 	}
 
 	unsetUpstreamItem := &types.MenuItem{
@@ -399,6 +417,7 @@ func (self *BranchesController) viewUpstreamOptions(selectedBranch *models.Branc
 
 	if !selectedBranch.RemoteBranchStoredLocally() {
 		viewDivergenceItem.DisabledReason = &types.DisabledReason{Text: self.c.Tr.UpstreamNotSetError}
+		showUpstreamInGraphItem.DisabledReason = &types.DisabledReason{Text: self.c.Tr.UpstreamNotSetError}
 		upstreamResetItem.DisabledReason = &types.DisabledReason{Text: self.c.Tr.UpstreamNotSetError}
 		upstreamRebaseItem.DisabledReason = &types.DisabledReason{Text: self.c.Tr.UpstreamNotSetError}
 	}
@@ -406,6 +425,7 @@ func (self *BranchesController) viewUpstreamOptions(selectedBranch *models.Branc
 	options := []*types.MenuItem{
 		viewDivergenceItem,
 		viewDivergenceFromBaseBranchItem,
+		showUpstreamInGraphItem,
 		unsetUpstreamItem,
 		setUpstreamItem,
 		upstreamResetItem,
@@ -471,6 +491,9 @@ func (self *BranchesController) branchHasWorktree(branch *models.Branch) *types.
 
 func (self *BranchesController) notPushingOrPulling(branch *models.Branch) *types.DisabledReason {
 	op := self.c.State().GetItemOperation(branch)
+	if op == types.ItemOperationCheckingOut {
+		return &types.DisabledReason{Text: self.c.Tr.CantPullOrPushWhileCheckingOut}
+	}
 	if op != types.ItemOperationNone {
 		return &types.DisabledReason{Text: self.c.Tr.CantPullOrPushSameBranchTwice}
 	}
@@ -478,13 +501,18 @@ func (self *BranchesController) notPushingOrPulling(branch *models.Branch) *type
 	return nil
 }
 
-func (self *BranchesController) notPulling() *types.DisabledReason {
-	currentBranch := self.c.Helpers().Refs.GetCheckedOutRef()
-	if currentBranch != nil {
-		op := self.c.State().GetItemOperation(currentBranch)
-		if op == types.ItemOperationFastForwarding || op == types.ItemOperationPulling {
-			return &types.DisabledReason{Text: self.c.Tr.CantCheckoutBranchWhilePulling}
-		}
+// A pull acts on whichever branch is checked out in the worktree by the time it
+// runs. So while a checkout is in progress, the current branch can't be pulled.
+// Branches of other worktrees aren't affected by the checkout.
+func (self *BranchesController) notCheckingOutInWorktree(branch *models.Branch) *types.DisabledReason {
+	if worktree, ok := self.worktreeForBranch(branch); !ok || !worktree.IsCurrent {
+		return nil
+	}
+
+	if lo.SomeBy(self.c.Model().Branches, func(branch *models.Branch) bool {
+		return self.c.State().GetItemOperation(branch) == types.ItemOperationCheckingOut
+	}) {
+		return &types.DisabledReason{Text: self.c.Tr.CantPullOrPushWhileCheckingOut}
 	}
 
 	return nil
@@ -738,6 +766,11 @@ func (self *BranchesController) createTag(branch *models.Branch) error {
 	return self.c.Helpers().Tags.OpenCreateTagPrompt(branch.FullRefName(), func() {})
 }
 
+func (self *BranchesController) toggleShowInGraph(branches []*models.Branch) error {
+	self.c.Helpers().HandPickedRefs.Toggle(lo.Map(branches, func(branch *models.Branch, _ int) models.Ref { return branch }))
+	return nil
+}
+
 func (self *BranchesController) createSortMenu() error {
 	return self.c.Helpers().Refs.CreateSortOrderMenu(
 		[]string{"recency", "alphabetical", "date"},
@@ -768,6 +801,7 @@ func (self *BranchesController) rename(branch *models.Branch) error {
 				if err := self.c.Git().Branch.Rename(branch.Name, helpers.SanitizedBranchName(newBranchName)); err != nil {
 					return err
 				}
+				self.c.Helpers().HandPickedRefs.RenameBranch(branch.Name, helpers.SanitizedBranchName(newBranchName))
 
 				// need to find where the branch is now so that we can re-select it. That means we need to
 				// refetch the branches and then find our branch. The branches model update is bounced
@@ -805,7 +839,12 @@ func (self *BranchesController) rename(branch *models.Branch) error {
 }
 
 func (self *BranchesController) newBranch(selectedBranch *models.Branch) error {
-	return self.c.Helpers().Refs.NewBranch(selectedBranch.FullRefName(), selectedBranch.RefName(), "")
+	fromName := selectedBranch.RefName()
+	if selectedBranch.DetachedHead {
+		// The RefName of a detached HEAD is the full hash of its commit
+		fromName = models.CommitDescription(selectedBranch.Name, selectedBranch.Subject)
+	}
+	return self.c.Helpers().Refs.NewBranch(selectedBranch.FullRefName(), fromName, "")
 }
 
 func (self *BranchesController) createPullRequestMenu(selectedBranch *models.Branch, checkedOutBranch *models.Branch) error {

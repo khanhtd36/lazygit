@@ -89,12 +89,6 @@ gui:
   # a branch that is checked out in that worktree
   skipSwitchWorktreeOnCheckoutWarning: false
 
-  # Fraction of the total screen width to use for the left side section. You may
-  # want to pick a small number (e.g. 0.2) if you're using a narrow screen, so
-  # that you can see more of the main section.
-  # Number from 0 to 1.0.
-  sidePanelWidth: 0.3333
-
   # If true, increase the height of the focused side window; creating an accordion
   # effect.
   expandFocusedSidePanel: false
@@ -153,7 +147,7 @@ gui:
   useHunkModeInDiffView: true
 
   # One of 'auto' (default) | 'en' | 'zh-CN' | 'zh-TW' | 'pl' | 'nl' | 'ja' | 'ko'
-  # | 'ru' | 'pt'
+  # | 'ru' | 'pt' | 'es'
   language: auto
 
   # Format used when displaying time e.g. commit time.
@@ -279,6 +273,13 @@ gui:
   # If true, show the number of lines changed per file in the Files view
   showNumstatInFilesView: false
 
+  # If true, the Files view shows the files with unstaged changes and the files
+  # with staged changes in two separate sections. A file that has both appears in
+  # both sections.
+  # The main view then shows only the changes of the selected row's section, so
+  # 'splitDiff' doesn't apply to the Files view.
+  separateStagedAndUnstagedFiles: true
+
   # If true, show a random tip in the command log when Lazygit starts
   showRandomTip: true
 
@@ -307,11 +308,11 @@ gui:
   # 'detailed' connects the lines to the commit circles, and shows exactly where
   # branches fork off and merge. It draws the graph with the git branch drawing
   # symbols (U+F5D0 to U+F60D), so it needs a terminal that draws these itself:
-  # kitty, Ghostty, WezTerm (nightly builds), Contour, or VS Code's terminal with
-  # GPU acceleration. Other terminals need a font that contains them, such as
+  # kitty, Ghostty, Rex, WezTerm (nightly builds), Contour, or VS Code's terminal
+  # with GPU acceleration. Other terminals need a font that contains them, such as
   # https://github.com/rbong/flog-symbols.
   # 'auto' uses 'detailed' if lazygit recognizes the terminal as one that draws
-  # these symbols (kitty and Ghostty), and 'classic' otherwise.
+  # these symbols (kitty, Ghostty and Rex), and 'classic' otherwise.
   commitGraphStyle: auto
 
   # Length of author name in (non-expanded) commits view. 2 means show initials
@@ -399,10 +400,11 @@ gui:
 
 # Config relating to git
 git:
-  # Array of diff renderers. Each entry has the following format:
+  # Array of diff renderers. If it is empty, lazygit uses its builtin renderer.
+  # Each entry has the following format:
   #
   #   # The type of diff renderer. One of: 'stdinFilter' (default) | 'extDiff'
-  #   # | 'rawGit'
+  #   # | 'rawGit' | 'builtin'
   #   type: "stdinFilter"
   #
   #   # A name for the diff renderer, shown in the notification when cycling
@@ -417,7 +419,7 @@ git:
   #
   #   # The command to use for rendering diffs. This is either a stdinFilter or
   #   # an external diff command, depending on the type field; not applicable if
-  #   # the type is 'rawGit'.
+  #   # the type is 'rawGit' or 'builtin'.
   #   # e.g.
   #   # diff-so-fancy
   #   # delta --dark --paging=never
@@ -428,6 +430,10 @@ git:
   #   # Extra arguments (array of strings) passed to the git command. Only
   #   # applicable if the type is 'rawGit'.
   #   args: []
+  #
+  #   # Whether to show line numbers next to the lines of the diff. Only
+  #   # applicable if the type is 'builtin'.
+  #   lineNumbers: false
   #
   # See https://github.com/jesseduffield/lazygit/blob/master/docs/Custom_DiffRenderers.md
   # for more information.
@@ -456,6 +462,8 @@ git:
 
     # The commit message to use for a squash merge commit. Can contain
     # "{{selectedRef}}" and "{{currentBranch}}" placeholders.
+    # If HEAD is detached, "{{currentBranch}}" is the branch being rebased, or
+    # "HEAD" if no rebase is in progress.
     squashMergeMessage: Squash merge {{selectedRef}} into {{currentBranch}}
 
   # list of branches that are considered 'main' branches, used when displaying
@@ -464,9 +472,12 @@ git:
     - master
     - main
 
-  # Prefix to use when skipping hooks. E.g. if set to 'WIP', then pre-commit hooks
-  # will be skipped when the commit message starts with 'WIP'
-  skipHookPrefix: WIP
+  # Prefixes to use when skipping hooks. E.g. if set to ['WIP'], then pre-commit
+  # hooks will be skipped when the commit message starts with 'WIP'. The first
+  # entry in the array will be used for the "Commit changes without pre-commit
+  # hook" command.
+  skipHookPrefixes:
+    - WIP
 
   # If true, periodically fetch from remote
   autoFetch: true
@@ -497,13 +508,37 @@ git:
   # of these things.
   autoStageResolvedConflicts: true
 
-  # Command used when displaying the current branch git log in the main window
-  branchLogCmd: git log --graph --color=always --abbrev-commit --decorate --date=relative --pretty=medium {{branchName}} --
+  # The logs that the main window shows for the branch, remote branch or tag that
+  # is selected in its panel. With more than one, `|` and `\` cycle through them.
+  # Each entry has the following format:
+  #
+  #   # A name for the log, shown in the title of the main view.
+  #   name: ""
+  #
+  #   # The command that prints the log. In git.branchLogs, '{{branchName}}'
+  #   # stands for the selected branch, remote branch or tag. Without a
+  #   # command, lazygit shows the log itself, with the commit graph of the
+  #   # commits panel.
+  #   customLogCommand: ""
+  #
+  #   # Whether long lines of the log wrap. Turn this off for a log with a
+  #   # graph, because a line that wraps breaks up the graph. Only for a
+  #   # customLogCommand; the lines of lazygit's own log never wrap.
+  #   wrapLines: true
+  #
+  #   # If true, lazygit's own log follows only the first parent of each
+  #   # merge commit, as git log --first-parent does. In the log of a branch
+  #   # that other branches were merged into, it shows the merge commits, but
+  #   # not the commits that they brought in. Not for a customLogCommand.
+  #   firstParent: false
+  branchLogs:
+    - {}
 
-  # Commands used to display git log of all branches in the main window, they will
-  # be cycled in order of appearance (array of strings)
-  allBranchesLogCmds:
-    - git log --graph --all --color=always --abbrev-commit --decorate --date=relative  --pretty=medium
+  # The logs of all branches that the status panel shows in the main window; they
+  # are cycled in order of appearance. The entries have the same format as those
+  # of branchLogs.
+  allBranchesLogs:
+    - {}
 
   # If true, git diffs are rendered with the `--ignore-all-space` flag, which
   # ignores whitespace changes. Can be toggled from within Lazygit with
@@ -511,7 +546,8 @@ git:
   ignoreWhitespaceInDiffView: false
 
   # The number of lines of context to show around each diff hunk. Can be changed
-  # from within Lazygit with the `{` and `}` keys.
+  # from within Lazygit with the `{` and `}` keys. The `&` key toggles between
+  # this and showing whole files.
   diffContextSize: 3
 
   # The threshold for considering a file to be renamed, in percent. Can be changed
@@ -539,7 +575,7 @@ git:
 
   # Config for showing the log in the commits view
   log:
-    # One of: 'date-order' | 'author-date-order' | 'topo-order' | 'default'
+    # One of: 'date-order' | 'author-date-order' | 'topo-order'
     # 'topo-order' makes it easier to read the git log graph, but commits may not
     # appear chronologically. See https://git-scm.com/docs/
     #
@@ -554,9 +590,23 @@ git:
     # (`<ctrl+l>` in the commits window by default).
     showGraph: always
 
-    # displays the whole git graph by default in the commits view (equivalent to
-    # passing the `--all` argument to `git log`)
+    # Displays the whole git graph by default in the commits view: the commits of
+    # the branches that 'wholeGraphBranches' names, not only those of the
+    # checked-out branch
+    #
+    # Can be toggled from within lazygit with `Log menu -> Show other branches`
+    # (`<ctrl+l>` in the commits window by default).
     showWholeGraph: false
+
+    # Which branches the whole git graph shows besides the checked-out branch.
+    # One of: 'upstream' | 'local' | 'localAndUpstreams' | 'localAndRemote' | 'all'
+    # 'upstream' is the upstream of the checked-out branch, 'localAndUpstreams' the
+    # local branches and their upstreams, and 'all' the local and remote branches
+    # and the tags.
+    #
+    # Can be changed from within Lazygit with `Log menu -> Which other branches to
+    # show` (`<ctrl+l>` in the commits window by default).
+    wholeGraphBranches: localAndUpstreams
 
   # How branches are sorted in the local branches view.
   # One of: 'date' (default) | 'recency' | 'alphabetical'
@@ -571,7 +621,7 @@ git:
   remoteBranchSortOrder: date
 
   # When copying commit hashes to the clipboard, truncate them to this length. Set
-  # to 40 to disable truncation.
+  # to 0 to disable truncation.
   truncateCopiedCommitHashesTo: 12
 
 # Config relating to git worktrees
@@ -586,10 +636,17 @@ worktree:
 # Periodic update checks
 update:
   # One of: 'prompt' (default) | 'background' | 'never'
+  # 'prompt': check for updates regularly, and remind you when there is one.
+  # 'background': like 'prompt', but if lazygit was installed from one of our
+  # release archives, install updates without asking.
+  # 'never': check for updates, and show a note in the bottom-right corner when
+  # there is one, but don't remind you of it. To turn off the checks, set 'days'
+  # to 0.
   method: prompt
 
-  # Period in days between update checks
-  days: 14
+  # Period in days between update checks. Set it to 0 to turn off the checks; you
+  # can still check for an update with 'u' in the status panel.
+  days: 1
 
 # Background refreshes
 refresher:
@@ -712,6 +769,8 @@ keybinding:
       - "5"
     focusMainView: "0"
     jumpToFile: <ctrl+g>
+    jumpBack: [<alt+left>, <alt+b>]
+    jumpForward: [<alt+right>, <alt+f>]
     nextMatch: "n"
     prevMatch: "N"
     startSearch: /
@@ -770,10 +829,12 @@ keybinding:
     toggleWhitespaceInDiffView: <ctrl+w>
     increaseContextInDiffView: '}'
     decreaseContextInDiffView: '{'
+    toggleWholeFileInDiffView: '&'
     increaseRenameSimilarityThreshold: )
     decreaseRenameSimilarityThreshold: (
     openDiffTool: <ctrl+t>
     editConfig: <alt+shift+c>
+    showCommitMessage: u
   status:
     checkForUpdate: u
     recentRepos: <enter>
@@ -819,6 +880,7 @@ keybinding:
     fetchRemote: f
     addForkRemote: F
     sortOrder: s
+    toggleShowInGraph: e
   commits:
     squashDown: s
     renameCommit: r
@@ -864,6 +926,8 @@ keybinding:
     toggleSelectHunk: a
     pickBothHunks: b
     editSelectHunk: E
+    showOriginOfLine: <enter>
+    findMatchingDiffLine: M
   submodules:
     init: i
     update: u
@@ -1202,19 +1266,17 @@ This is useful when running lazygit in a Linux container that you access over ss
 ```yaml
 keybinding:
   universal:
-    prevItem-alt: 'u'
-    nextItem-alt: 'e'
-    prevBlock-alt: 'n'
-    nextBlock-alt: 'i'
+    prevItem: ['<up>', 'u']
+    nextItem: ['<down>', 'e']
+    prevBlock: ['<left>', 'n', '<backtab>']
+    nextBlock: ['<right>', 'i', '<tab>']
     nextMatch: '='
     prevMatch: '-'
     new: 'k'
     edit: 'o'
     openFile: 'O'
-    scrollUpMain-alt1: 'U'
-    scrollDownMain-alt1: 'E'
-    scrollUpMain-alt2: '<c-u>'
-    scrollDownMain-alt2: '<c-e>'
+    scrollUpMain: ['<pgup>', 'U', '<c-u>']
+    scrollDownMain: ['<pgdown>', 'E', '<c-e>']
     undo: 'l'
     redo: '<c-r>'
     diffingMenu: 'M'
@@ -1320,16 +1382,40 @@ This would produce something like: `firstlast/2025/4/`
 
 ## Custom git log command
 
-You can override the `git log` command that's used to render the log of the selected branch like so:
+The main view shows the log of the selected branch as lazygit draws it, with the commit graph and the columns of the commits panel. You can show the output of a `git log` command of your own instead, like so:
 
 ```
 git:
-  branchLogCmd: "git log --graph --color=always --abbrev-commit --decorate --date=relative --pretty=medium --oneline {{branchName}} --"
+  branchLogs:
+    - customLogCommand: "git log --graph --color=always --abbrev-commit --decorate --date=relative --pretty=medium --oneline {{branchName}} --"
 ```
 
 Result:
 
 ![](https://i.imgur.com/Nibq35B.png)
+
+If you add more than one entry to `branchLogs`, you can cycle through them with `|` and `\` in the main view. An entry without a `customLogCommand` stands for lazygit's own log:
+
+```
+git:
+  branchLogs:
+    - name: graph
+    - name: messages
+      customLogCommand: "git log --graph --color=always --decorate --date=relative --pretty=medium {{branchName}} --"
+      wrapLines: false
+```
+
+The same goes for `allBranchesLogs`, the logs of all branches that the status panel shows; there you can also cycle with `a` and `A`.
+
+lazygit's own log can follow only the first parent of each merge commit, as `git log --first-parent` does. This shows the merge commits of a branch, but not the commits that they brought in:
+
+```
+git:
+  branchLogs:
+    - name: graph
+    - name: first parent
+      firstParent: true
+```
 
 ## Launching not in a repository behaviour
 

@@ -86,28 +86,21 @@ func (self *DiffHelper) GetUpdateTaskForRenderingCommitsDiff(commit *models.Comm
 		return types.NewMainViewDiffTaskWithPrefix(cmdObj.GetCmd(), types.StaticPrefix(prefix), mode)
 	}
 
-	cmdObj := self.c.Git().Commit.ShowCmdObj(commit.Hash(), self.FilterPathsForCommit(commit), mode)
-	return types.NewMainViewDiffTask(cmdObj.GetCmd(), mode)
-}
+	if ranges, paths := commit.LineRanges(), commit.FilterPaths(); ranges != nil && len(paths) > 0 {
+		// The last of the paths is the one that the file has in the commit
+		cmdObj := self.c.Git().Commit.ShowLinesCmdObj(commit.Hash(), paths[len(paths)-1], ranges, mode)
+		return types.NewMainViewDiffTask(cmdObj.GetCmd(), mode)
+	}
 
-// PlainDiffBetweenRefs returns the diff of the given files between two refs as git
-// writes it, without colour or a diff renderer's involvement — what a panel showing
-// a commit's diff hands out as the diff behind its rendering (see
-// types.FocusedMainViewDiffSource). It honours diffing mode, so that the diff is of
-// the same two ends the main view is showing.
-func (self *DiffHelper) PlainDiffBetweenRefs(from string, to string, paths []string) string {
-	from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff(from)
-	// An error means there is no diff to be had, which for our purposes is the same
-	// as an empty one.
-	diff, _ := self.c.Git().WorkingTree.ShowFileDiffCmdObj(from, to, reverse, paths, git_commands.DiffModePlain).RunWithOutput()
-	return diff
+	cmdObj := self.c.Git().Commit.ShowCmdObj(commit.Hash(), commit.IsPendingRevert(), self.FilterPathsForCommit(commit), mode)
+	return types.NewMainViewDiffTask(cmdObj.GetCmd(), mode)
 }
 
 func (self *DiffHelper) FilterPathsForCommit(commit *models.Commit) []string {
 	filterPath := self.c.Modes().Filtering.GetPath()
 	if filterPath != "" {
-		if len(commit.FilterPaths) > 0 {
-			return commit.FilterPaths
+		if len(commit.FilterPaths()) > 0 {
+			return commit.FilterPaths()
 		}
 		return []string{filterPath}
 	}
@@ -125,7 +118,8 @@ func (self *DiffHelper) ExitDiffMode() error {
 // rendering depends on has changed, such as the diff renderer.
 func (self *DiffHelper) RenderToMainAgain() {
 	currentSide := self.c.Context().CurrentSide()
-	currentKey := self.c.Context().Current().GetKey()
+	// The focus may be in the main view of the side panel, or in a popup over it
+	currentKey := self.c.Context().CurrentStatic().GetKey()
 	if currentSide.GetKey() == currentKey ||
 		currentKey == context.NORMAL_MAIN_CONTEXT_KEY ||
 		currentKey == context.NORMAL_SECONDARY_CONTEXT_KEY {
@@ -207,7 +201,7 @@ func (self *DiffHelper) WithDiffModeCheck(f func()) {
 }
 
 func (self *DiffHelper) IgnoringWhitespaceSubTitle() string {
-	if self.c.UserConfig().Git.IgnoreWhitespaceInDiffView {
+	if self.c.State().GetDiffOptionsManager().IgnoresWhitespace() {
 		return self.c.Tr.IgnoreWhitespaceDiffViewSubTitle
 	}
 
@@ -216,7 +210,7 @@ func (self *DiffHelper) IgnoringWhitespaceSubTitle() string {
 
 func (self *DiffHelper) OpenDiffToolForRef(selectedRef models.Ref) error {
 	to := selectedRef.RefName()
-	from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff("")
+	from, reverse := self.c.Modes().Diffing.GetFromAndReverseArgsForDiff("", false)
 	_, err := self.c.RunSubprocess(self.c.Git().Diff.OpenDiffToolCmdObj(
 		git_commands.DiffToolCmdOptions{
 			Filepath:    ".",

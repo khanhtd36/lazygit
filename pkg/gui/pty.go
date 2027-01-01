@@ -4,33 +4,16 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/jesseduffield/lazygit/pkg/commands/oscommands"
 	"github.com/jesseduffield/lazygit/pkg/gocui"
 	"github.com/jesseduffield/lazygit/pkg/tasks"
-	"github.com/jesseduffield/lazygit/pkg/utils"
+	"github.com/sirupsen/logrus"
 )
 
 func (gui *Gui) desiredPtySize(view *gocui.View) (cols, rows uint16) {
 	return uint16(gui.renderWidth(view)), uint16(view.InnerHeight())
-}
-
-func (gui *Gui) onResize() error {
-	gui.Mutexes.PtyMutex.Lock()
-	defer gui.Mutexes.PtyMutex.Unlock()
-
-	for viewName, p := range gui.viewPtmxMap {
-		// TODO: handle resizing properly: we need to actually clear the main view
-		// and re-read the output from our pty. Or we could just re-run the original
-		// command from scratch
-		view, _ := gui.g.View(viewName)
-		cols, rows := gui.desiredPtySize(view)
-		if err := p.Resize(cols, rows); err != nil {
-			return utils.WrapError(err)
-		}
-	}
-
-	return nil
 }
 
 // ptyCmd adapts an oscommands.StartedPty result into the tasks.Cmd shape.
@@ -63,44 +46,39 @@ func (gui *Gui) ptyRender(spec renderSpec) (startRender, onCloseRender) {
 
 	cols, rows := gui.desiredPtySize(view)
 
-	var p oscommands.Pty
-	var fallbackPipe io.ReadCloser
+	var pty io.ReadCloser
 	start := func() (tasks.Cmd, io.Reader) {
 		// The pty (and diff renderer) wrap to this width; apply it here, on the
 		// task's goroutine once the previous task has stopped, so it doesn't
 		// race that task's writes (see View.SetContentWidth).
 		view.SetContentWidth(spec.width)
 
-		sp, err := oscommands.StartPty(cmd, cols, rows)
-		if err != nil {
-			gui.c.Log.Error(err)
-			// Fall back to running the command without a pty: the diff renderer is
-			// lost, but the command's output still renders.
-			execCmd, pipe := startCmdWithPipe(cmd, gui.c.Log)
-			fallbackPipe = pipe
-			return execCmd, pipe
-		}
-		p = sp.Pty
-
-		gui.Mutexes.PtyMutex.Lock()
-		gui.viewPtmxMap[view.Name()] = p
-		gui.Mutexes.PtyMutex.Unlock()
-
-		return ptyCmd{cmd: cmd, process: sp.Process, wait: sp.Wait}, p
+		startedCmd, p := startCmdInPty(cmd, cols, rows, gui.c.Log)
+		pty = p
+		return startedCmd, p
 	}
 
 	onClose := func() {
-		gui.Mutexes.PtyMutex.Lock()
-		if p != nil {
-			p.Close()
+		if pty != nil {
+			pty.Close()
+			pty = nil
 		}
-		if fallbackPipe != nil {
-			fallbackPipe.Close()
-			fallbackPipe = nil
-		}
-		delete(gui.viewPtmxMap, view.Name())
-		gui.Mutexes.PtyMutex.Unlock()
 	}
 
 	return start, onClose
+}
+
+// startCmdInPty starts cmd in a pseudo-terminal of the given size, and returns
+// the command along with the pty to read its output from, in the shape that
+// NewCmdTask expects from its start func. If the command can't be started, the
+// returned reader provides the error instead, so that the view shows what went
+// wrong where the output would have been.
+func startCmdInPty(cmd *exec.Cmd, cols, rows uint16, log *logrus.Entry) (tasks.Cmd, io.ReadCloser) {
+	sp, err := oscommands.StartPty(cmd, cols, rows)
+	if err != nil {
+		log.Error(err)
+		return tasks.ExecCmd{Cmd: cmd}, io.NopCloser(strings.NewReader(err.Error()))
+	}
+
+	return ptyCmd{cmd: cmd, process: sp.Process, wait: sp.Wait}, sp.Pty
 }

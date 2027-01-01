@@ -1,422 +1,459 @@
 package updates
 
 import (
-	"encoding/json"
-	"fmt"
-	"io"
+	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
-
-	"github.com/go-errors/errors"
-
-	"github.com/kardianos/osext"
 
 	"github.com/jesseduffield/lazygit/pkg/common"
 	"github.com/jesseduffield/lazygit/pkg/config"
-	"github.com/jesseduffield/lazygit/pkg/utils"
+	"github.com/jesseduffield/lazygit/pkg/constants"
+	"github.com/jesseduffield/lazygit/pkg/gui/types"
+	"github.com/sasha-s/go-deadlock"
 )
 
-// The fork's releases are the only source of updates; upstream is never consulted.
-const forkRepo = "khanhtd36/lazygit"
+const (
+	checkTimeout   = 30 * time.Second
+	installTimeout = 10 * time.Minute
+)
 
-// UpToDateError is returned by a check that finds nothing newer than the
-// running version, which callers may not want to treat as a failure.
-type UpToDateError struct {
-	message string
+// The part of config.AppConfigurer that the updater needs
+type appStateStore interface {
+	ReadAppState() (*config.AppState, error)
+	UpdateAppState(update func(state *config.AppState)) error
 }
 
-func (e *UpToDateError) Error() string {
-	return e.message
-}
-
-// Updater checks for updates and does updates
+// Updater checks for new lazygit releases, and installs them if lazygit was
+// installed from one of our release archives.
 type Updater struct {
 	*common.Common
-	Config config.AppConfigurer
+	appState       appStateStore
+	installation   Installation
+	currentVersion *types.VersionNumber
+	// The modification time of the executable when lazygit started. Installing
+	// an update writes a new file, so the time changes; see IsUpdateInstalled.
+	executableModTime time.Time
 
-	// These are fields so that tests can point the updater at a fake server and
-	// pretend to run on another platform.
-	apiBase string
-	goos    string
-	goarch  string
+	httpClient *http.Client
+	repoURL    string
+	goos       string
+	goarch     string
+
+	installing atomic.Bool
+
+	statusMutex deadlock.Mutex
+	status      Status
+
+	// Replaced in tests
+	now func() time.Time
+
+	// Held while we replace the executable, so that lazygit doesn't exit in
+	// the middle of it
+	replaceMutex deadlock.Mutex
 }
 
-// Updaterer implements the check and update methods
-type Updaterer interface {
-	CheckForNewUpdate()
-	Update()
-}
+func NewUpdater(cmn *common.Common, config config.AppConfigurer) *Updater {
+	currentVersion := comparableVersion(config.GetBuildSource(), config.GetVersion())
+	installation := DetectInstallation(config.GetBuildSource(), config.GetVersion(), executablePath())
 
-type release struct {
-	TagName string `json:"tag_name"`
-	HTMLURL string `json:"html_url"`
-	Assets  []struct {
-		Name string `json:"name"`
-		URL  string `json:"browser_download_url"`
-	} `json:"assets"`
-}
-
-func (r release) assetURL(name string) (string, bool) {
-	for _, asset := range r.Assets {
-		if asset.Name == name {
-			return asset.URL, true
-		}
-	}
-	return "", false
-}
-
-// NewUpdater creates a new updater
-func NewUpdater(cmn *common.Common, config config.AppConfigurer) (*Updater, error) {
 	return &Updater{
-		Common:  cmn,
-		Config:  config,
-		apiBase: "https://api.github.com",
-		goos:    runtime.GOOS,
-		goarch:  runtime.GOARCH,
-	}, nil
+		Common:            cmn,
+		appState:          config,
+		installation:      installation,
+		currentVersion:    currentVersion,
+		executableModTime: fileModTime(installation.ExecutablePath),
+		httpClient:        &http.Client{},
+		repoURL:           constants.Links.RepoUrl,
+		goos:              runtime.GOOS,
+		goarch:            runtime.GOARCH,
+		now:               time.Now,
+	}
 }
 
-// path is "latest" or "tags/<tag>"
-func (u *Updater) getRelease(path string) (release, error) {
-	var rel release
-
-	req, err := http.NewRequest("GET", u.apiBase+"/repos/"+forkRepo+"/releases/"+path, nil)
-	if err != nil {
-		return rel, err
+// comparableVersion returns the version that we compare with our releases: the
+// version of a release, or the release that a dev build is based on (see
+// devBuildVersion in pkg/app). It returns nil if there is neither, and for
+// integration tests, which must not ask GitHub for anything.
+func comparableVersion(buildSource string, version string) *types.VersionNumber {
+	if buildSource == BuildSourceIntegrationTest {
+		return nil
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return rel, err
+	if releaseVersion, err := types.ParseVersionNumber(version); err == nil {
+		return releaseVersion
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return rel, fmt.Errorf("could not fetch release information: %s", resp.Status)
-	}
-
-	err = json.NewDecoder(resp.Body).Decode(&rel)
-	return rel, err
-}
-
-// RecordLastUpdateCheck records last time an update check was performed
-func (u *Updater) RecordLastUpdateCheck() error {
-	u.Config.GetAppState().LastUpdateCheck = time.Now().Unix()
-	return u.Config.SaveAppState()
-}
-
-// expecting version to be of the form `v12.34.56`
-func (u *Updater) majorVersionDiffers(oldVersion, newVersion string) bool {
-	if oldVersion == "unversioned" {
-		return false
-	}
-	oldVersion = strings.TrimPrefix(oldVersion, "v")
-	newVersion = strings.TrimPrefix(newVersion, "v")
-	return strings.Split(oldVersion, ".")[0] != strings.Split(newVersion, ".")[0]
-}
-
-// Only plain `X.Y.Z` versions (optionally with a leading `v`) are comparable.
-func parseVersion(version string) ([3]int, bool) {
-	var result [3]int
-
-	parts := strings.Split(strings.TrimPrefix(version, "v"), ".")
-	if len(parts) != len(result) {
-		return result, false
-	}
-
-	for i, part := range parts {
-		number, err := strconv.Atoi(part)
-		if err != nil || number < 0 {
-			return [3]int{}, false
-		}
-		result[i] = number
-	}
-
-	return result, true
-}
-
-// Returns false if either version isn't comparable, so that e.g. a build from
-// source never sees updates.
-func isNewer(newVersion, currentVersion string) bool {
-	newParts, ok := parseVersion(newVersion)
-	if !ok {
-		return false
-	}
-	currentParts, ok := parseVersion(currentVersion)
-	if !ok {
-		return false
-	}
-
-	for i := range newParts {
-		if newParts[i] != currentParts[i] {
-			return newParts[i] > currentParts[i]
+	if base, _, found := strings.Cut(version, "+"); found {
+		if baseVersion, err := types.ParseVersionNumber(base); err == nil {
+			return baseVersion
 		}
 	}
-	return false
-}
-
-func (u *Updater) currentVersion() string {
-	versionNumber := u.Config.GetVersion()
-	if versionNumber == "unversioned" {
-		return versionNumber
-	}
-
-	return fmt.Sprintf("v%s", u.Config.GetVersion())
-}
-
-func (u *Updater) checkForNewUpdate() (string, error) {
-	u.Log.Info("Checking for an updated version")
-	currentVersion := u.currentVersion()
-	if err := u.RecordLastUpdateCheck(); err != nil {
-		return "", err
-	}
-
-	rel, err := u.getRelease("latest")
-	if err != nil {
-		return "", err
-	}
-	newVersion := rel.TagName
-	u.Log.Info("Current version is " + currentVersion)
-	u.Log.Info("New version is " + newVersion)
-
-	if !isNewer(newVersion, currentVersion) {
-		return "", &UpToDateError{u.Tr.OnLatestVersionErr}
-	}
-
-	if u.majorVersionDiffers(currentVersion, newVersion) {
-		errMessage := utils.ResolvePlaceholderString(
-			u.Tr.MajorVersionErr, map[string]string{
-				"newVersion":     newVersion,
-				"currentVersion": currentVersion,
-			},
-		)
-		return "", errors.New(errMessage)
-	}
-
-	if err := u.checkNotManaged(); err != nil {
-		return "", err
-	}
-
-	if _, ok := rel.assetURL(u.archiveName(newVersion)); !ok {
-		errMessage := utils.ResolvePlaceholderString(
-			u.Tr.CouldNotFindBinaryErr, map[string]string{
-				"url": rel.HTMLURL,
-			},
-		)
-
-		return "", errors.New(errMessage)
-	}
-	u.Log.Info("Verified resource is available, ready to update")
-
-	return newVersion, nil
-}
-
-// CheckForNewUpdate checks if there is an available update
-func (u *Updater) CheckForNewUpdate(onFinish func(string, error) error, userRequested bool) {
-	if !userRequested && u.skipUpdateCheck() {
-		return
-	}
-
-	newVersion, err := u.checkForNewUpdate()
-	if err = onFinish(newVersion, err); err != nil {
-		u.Log.Error(err)
-	}
-}
-
-func (u *Updater) skipUpdateCheck() bool {
-	if u.Config.GetVersion() == "unversioned" {
-		u.Log.Info("Current version is not built from an official release so we won't check for an update")
-		return true
-	}
-
-	if u.Config.GetBuildSource() != "binaryRelease" {
-		u.Log.Info("Binary is not built with the binaryRelease flag so we won't check for an update")
-		return true
-	}
-
-	userConfig := u.UserConfig()
-	if userConfig.Update.Method == "never" {
-		u.Log.Info("Update method is set to never so we won't check for an update")
-		return true
-	}
-
-	currentTimestamp := time.Now().Unix()
-	lastUpdateCheck := u.Config.GetAppState().LastUpdateCheck
-	days := userConfig.Update.Days
-
-	if (currentTimestamp-lastUpdateCheck)/(60*60*24) < days {
-		u.Log.Info("Last update was too recent so we won't check for an update")
-		return true
-	}
-
-	return false
-}
-
-func (u *Updater) mappedArch() string {
-	archMap := map[string]string{
-		"386":   "32-bit",
-		"amd64": "x86_64",
-		"arm":   "armv6",
-	}
-	result, found := archMap[u.goarch]
-	if found {
-		return result
-	}
-	return u.goarch
-}
-
-func (u *Updater) zipExtension() string {
-	if u.goos == "windows" {
-		return "zip"
-	}
-
-	return "tar.gz"
-}
-
-// example: lazygit_0.65.2_windows_x86_64.zip
-func (u *Updater) archiveName(version string) string {
-	return fmt.Sprintf(
-		"lazygit_%s_%s_%s.%s",
-		strings.TrimPrefix(version, "v"),
-		u.goos,
-		u.mappedArch(),
-		u.zipExtension(),
-	)
-}
-
-// Update downloads the latest binary and replaces the current binary with it
-func (u *Updater) Update(newVersion string) error {
-	if err := u.checkNotManaged(); err != nil {
-		return err
-	}
-
-	rel, err := u.getRelease("tags/" + newVersion)
-	if err != nil {
-		return err
-	}
-
-	archiveName := u.archiveName(newVersion)
-	archiveURL, ok := rel.assetURL(archiveName)
-	if !ok {
-		return errors.New(utils.ResolvePlaceholderString(
-			u.Tr.CouldNotFindBinaryErr, map[string]string{
-				"url": rel.HTMLURL,
-			},
-		))
-	}
-
-	checksumsURL, ok := rel.assetURL("checksums.txt")
-	if !ok {
-		return fmt.Errorf("release %s has no checksums.txt", newVersion)
-	}
-
-	binaryPath, err := osext.Executable()
-	if err != nil {
-		return err
-	}
-	u.Log.Info("Binary path is " + binaryPath)
-
-	tempDir, err := os.MkdirTemp("", "lazygit-update-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tempDir)
-
-	archivePath := filepath.Join(tempDir, archiveName)
-	u.Log.Info("Downloading " + archiveURL)
-	if err := download(archiveURL, archivePath); err != nil {
-		return err
-	}
-
-	checksumsPath := filepath.Join(tempDir, "checksums.txt")
-	if err := download(checksumsURL, checksumsPath); err != nil {
-		return err
-	}
-	checksums, err := os.ReadFile(checksumsPath)
-	if err != nil {
-		return err
-	}
-	if err := verifyChecksum(archivePath, archiveName, string(checksums)); err != nil {
-		return err
-	}
-
-	// Next to the binary, so that replacing it never crosses file systems
-	newBinaryPath := binaryPath + ".new"
-	if err := extractBinary(archivePath, u.binaryName(), newBinaryPath); err != nil {
-		return err
-	}
-
-	if err := replaceBinary(binaryPath, newBinaryPath); err != nil {
-		os.Remove(newBinaryPath)
-		return err
-	}
-	u.Log.Info("Update complete!")
-
 	return nil
 }
 
-func (u *Updater) binaryName() string {
-	if u.goos == "windows" {
-		return "lazygit.exe"
+func executablePath() string {
+	path, err := os.Executable()
+	if err != nil {
+		return ""
 	}
-
-	return "lazygit"
+	if resolvedPath, err := filepath.EvalSymlinks(path); err == nil {
+		return resolvedPath
+	}
+	return path
 }
 
-func download(url, destPath string) error {
-	resp, err := http.Get(url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("error while trying to download %s: %s", url, resp.Status)
-	}
-
-	out, err := os.Create(destPath)
-	if err != nil {
-		return err
-	}
-
-	if _, err := io.Copy(out, resp.Body); err != nil {
-		out.Close()
-		return err
-	}
-
-	return out.Close()
+func (u *Updater) Installation() Installation {
+	return u.installation
 }
 
-// Fails with a message saying how to update, if the running binary belongs to
-// a package manager.
-func (u *Updater) checkNotManaged() error {
-	binaryPath, err := osext.Executable()
-	if err != nil {
-		return err
-	}
-
-	return u.managedInstallErr(binaryPath)
+// CurrentVersion returns the version that we compare with our releases; see
+// comparableVersion. For a dev build, this is the release that it is based on.
+func (u *Updater) CurrentVersion() *types.VersionNumber {
+	return u.currentVersion
 }
 
-func (u *Updater) managedInstallErr(binaryPath string) error {
-	manager := managerOf(binaryPath)
-	if manager == nil {
+// Status is what lazygit knows about updates
+type Status struct {
+	// The latest release that a check found, if it is newer than the running
+	// lazygit
+	AvailableVersion *types.VersionNumber
+	// Whether an update was installed in place of the running lazygit since it
+	// started; see IsUpdateInstalled
+	UpdateInstalled bool
+}
+
+// ChecksEnabled returns whether lazygit checks for updates regularly. It
+// doesn't if the user turned the checks off by setting update.days to 0, or if
+// it has no version to compare with our releases, e.g. for a dev build that
+// isn't based on a release. Without the regular checks, lazygit doesn't tell
+// the user about an update on its own.
+func (u *Updater) ChecksEnabled() bool {
+	return u.currentVersion != nil && u.UserConfig().Update.Days > 0
+}
+
+// CheckForUpdateIfDue checks for an update if lazygit checks regularly, and
+// the last successful check is long enough ago. update.days counts calendar
+// days, so that with update.days set to 1, the check happens at the first start
+// of each day, even if that is a bit earlier than on the day before.
+func (u *Updater) CheckForUpdateIfDue() error {
+	if !u.ChecksEnabled() {
 		return nil
 	}
 
-	message := u.Tr.ManagedInstallNoCmdErr
-	if manager.upgradeCommand != "" {
-		message = u.Tr.ManagedInstallErr
+	state := u.readAppState()
+	now := u.now()
+	lastCheck := time.Unix(state.Updates.LastCheck, 0)
+	nextCheck := startOfDayAfter(lastCheck, int(u.UserConfig().Update.Days))
+	// A last check in the future means that the clock was wrong at the time.
+	// Check now, so that this can't keep lazygit from checking until then.
+	if now.Before(nextCheck) && !lastCheck.After(now) {
+		u.RefreshStatus()
+		return nil
 	}
 
-	return errors.New(utils.ResolvePlaceholderString(message, map[string]string{
-		"manager": manager.name,
-		"command": manager.upgradeCommand,
-	}))
+	_, err := u.CheckForUpdate()
+	return err
+}
+
+// startOfDayAfter returns the start of the day that is the given number of
+// days after the day of t, in the time zone of t
+func startOfDayAfter(t time.Time, days int) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day+days, 0, 0, 0, 0, t.Location())
+}
+
+// CheckForUpdate returns the latest version if it is newer than the current
+// one, or nil if it isn't. Don't call it for dev builds.
+func (u *Updater) CheckForUpdate() (*types.VersionNumber, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+	defer cancel()
+
+	latestVersion, err := fetchLatestVersion(ctx, u.httpClient, u.repoURL)
+	if err != nil {
+		return nil, err
+	}
+
+	u.Log.Infof("Current version is %s, latest version is %s", u.currentVersion, latestVersion)
+	u.updateAppState(func(state *config.AppState) {
+		state.Updates.LastCheck = u.now().Unix()
+		state.Updates.LatestVersion = latestVersion.String()
+	})
+	u.RefreshStatus()
+
+	if !u.currentVersion.IsOlderThan(latestVersion) {
+		return nil, nil
+	}
+	return latestVersion, nil
+}
+
+// CanInstallInPlace returns whether lazygit can install updates in place of its
+// executable, as opposed to telling the user how to update it. This depends on
+// how lazygit was installed, and on whether we publish release archives for
+// this platform. Whether we have write access to the folder of the executable
+// is a separate question; see CheckCanInstall.
+func (u *Updater) CanInstallInPlace() bool {
+	return u.installation.canBeReplaced() && hasReleaseArchive(u.goos, u.goarch)
+}
+
+// CheckCanInstall returns an error if we can't install an update in place
+// because we don't have write access to the folder of the executable. Only call
+// it if CanInstallInPlace returns true.
+func (u *Updater) CheckCanInstall() error {
+	return checkCanReplaceExecutable(u.installation.ExecutablePath)
+}
+
+// Install downloads the given release and installs it in place of the running
+// lazygit. If an update is installed already, it does nothing. Only call it if
+// CanInstallInPlace returns true.
+func (u *Updater) Install(version *types.VersionNumber) error {
+	if !u.installing.CompareAndSwap(false, true) {
+		return errors.New("an update is already in progress")
+	}
+	defer u.installing.Store(false)
+
+	if u.IsUpdateInstalled() {
+		u.RefreshStatus()
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), installTimeout)
+	defer cancel()
+
+	url := assetURL(u.repoURL, version, u.goos, u.goarch)
+	u.Log.Infof("Installing %s", url)
+
+	binary, err := downloadBinary(ctx, u.httpClient, url, u.goos)
+	if err != nil {
+		return err
+	}
+
+	newPath, err := writeNewExecutable(u.installation.ExecutablePath, binary)
+	if err != nil {
+		return err
+	}
+	if err := u.installNewExecutable(newPath); err != nil {
+		return err
+	}
+
+	u.RefreshStatus()
+	return nil
+}
+
+func (u *Updater) installNewExecutable(newPath string) error {
+	u.replaceMutex.Lock()
+	defer u.replaceMutex.Unlock()
+
+	// Another lazygit running from the same executable may be installing the
+	// update at the same time. We replace the executable while holding the
+	// lock of state.yml, so that only one of them does it; the other one finds
+	// it replaced already. On Windows, where replacing takes two renames, two
+	// lazygit instances could get in each other's way otherwise.
+	locked := false
+	var err error
+	lockErr := u.appState.UpdateAppState(func(*config.AppState) {
+		locked = true
+		if u.IsUpdateInstalled() {
+			_ = os.Remove(newPath)
+			return
+		}
+		err = replaceExecutable(u.installation.ExecutablePath, newPath, u.goos)
+	})
+	if !locked {
+		_ = os.Remove(newPath)
+		return lockErr
+	}
+	return err
+}
+
+// IsUpdateInstalled returns whether an update was installed in place of the
+// running lazygit since it started. This lazygit, or another one running from
+// the same executable, can have installed it. The new version takes effect when
+// lazygit is restarted. Don't call it on the UI thread, because it accesses the
+// file system.
+func (u *Updater) IsUpdateInstalled() bool {
+	if !u.CanInstallInPlace() || u.executableModTime.IsZero() {
+		return false
+	}
+	modTime := fileModTime(u.installation.ExecutablePath)
+	return !modTime.IsZero() && !modTime.Equal(u.executableModTime)
+}
+
+// fileModTime returns the modification time of the file at path, or the zero
+// time if it can't be determined
+func fileModTime(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+// remindersEnabled returns whether lazygit reminds the user of available
+// updates by showing the update menu at startup. With update.method set to
+// never, it only shows the note in the bottom-right corner.
+func (u *Updater) remindersEnabled() bool {
+	return u.ChecksEnabled() && u.UserConfig().Update.Method != "never"
+}
+
+// DueReminder returns the version to remind the user of with the update menu,
+// or nil if no reminder is due. Don't call it on the UI thread, because it
+// accesses the file system.
+func (u *Updater) DueReminder() *types.VersionNumber {
+	if !u.remindersEnabled() {
+		return nil
+	}
+
+	state := u.readAppState()
+	version := u.pendingVersion(state)
+	if version == nil || u.reminderPostponed(state) {
+		return nil
+	}
+
+	// lazygit installs the update itself, without asking
+	if u.installsInBackground() {
+		return nil
+	}
+	return version
+}
+
+// reminderPostponed returns whether the user asked to be reminded tomorrow.
+// RemindTomorrow postpones the reminder to the start of the next day; a later
+// time means that the clock was wrong when the user responded. We ignore it, so
+// that it can't keep lazygit from reminding the user until then.
+func (u *Updater) reminderPostponed(state *config.AppState) bool {
+	now := u.now()
+	remindAfter := state.Updates.RemindAfter
+	return now.Unix() < remindAfter && remindAfter <= startOfDayAfter(now, 1).Unix()
+}
+
+// VersionToInstallInBackground returns the version that lazygit should install
+// without asking the user, or nil if there's none. Don't call it on the UI
+// thread, because it accesses the file system.
+func (u *Updater) VersionToInstallInBackground() *types.VersionNumber {
+	if !u.ChecksEnabled() {
+		return nil
+	}
+
+	version := u.pendingVersion(u.readAppState())
+	if version == nil || !u.installsInBackground() {
+		return nil
+	}
+	return version
+}
+
+// pendingVersion returns the latest version that a check found, if it is newer
+// than the running lazygit, isn't installed yet, and the user hasn't skipped it;
+// otherwise nil
+func (u *Updater) pendingVersion(state *config.AppState) *types.VersionNumber {
+	version := u.newerVersion(state.Updates.LatestVersion)
+	if version == nil || u.IsUpdateInstalled() ||
+		state.Updates.SkippedVersion == state.Updates.LatestVersion {
+		return nil
+	}
+	return version
+}
+
+// installsInBackground returns whether lazygit installs updates without asking
+// the user. This is the case if the user config asks for it, and lazygit can
+// update itself, unless it is a dev build; someone who builds lazygit
+// themselves hardly wants their build replaced without being asked. To find out
+// whether lazygit can update itself, it creates a file in the folder of the
+// executable, so call it only when there is an update to install.
+func (u *Updater) installsInBackground() bool {
+	return u.installation.Kind != InstallKindDevBuild &&
+		u.CanInstallInPlace() &&
+		u.UserConfig().Update.Method == "background" &&
+		u.CheckCanInstall() == nil
+}
+
+// RemindTomorrow keeps lazygit from showing the update menu at startup until
+// the next day. It also undoes skipping a version; if the user responded to the
+// menu in several lazygit instances, the last response counts.
+func (u *Updater) RemindTomorrow() {
+	remindAfter := startOfDayAfter(u.now(), 1).Unix()
+	u.updateAppState(func(state *config.AppState) {
+		state.Updates.RemindAfter = remindAfter
+		state.Updates.SkippedVersion = ""
+	})
+}
+
+// SkipVersion keeps lazygit from reminding the user of the given version
+func (u *Updater) SkipVersion(version *types.VersionNumber) {
+	u.updateAppState(func(state *config.AppState) {
+		state.Updates.SkippedVersion = version.String()
+	})
+}
+
+// RefreshStatus reads the status from the app state, where other lazygit
+// instances can have changed it, and returns it. Don't call it on the UI
+// thread, because it accesses the file system.
+func (u *Updater) RefreshStatus() Status {
+	state := u.readAppState()
+
+	status := Status{
+		AvailableVersion: u.newerVersion(state.Updates.LatestVersion),
+		UpdateInstalled:  u.IsUpdateInstalled(),
+	}
+
+	u.statusMutex.Lock()
+	defer u.statusMutex.Unlock()
+	u.status = status
+	return status
+}
+
+// Status returns the status as of the last refresh
+func (u *Updater) Status() Status {
+	u.statusMutex.Lock()
+	defer u.statusMutex.Unlock()
+	return u.status
+}
+
+// newerVersion parses the given version and returns it if it is newer than the
+// running lazygit, or nil otherwise
+func (u *Updater) newerVersion(versionStr string) *types.VersionNumber {
+	if u.currentVersion == nil {
+		return nil
+	}
+	version, err := types.ParseVersionNumber(versionStr)
+	if err != nil || !u.currentVersion.IsOlderThan(version) {
+		return nil
+	}
+	return version
+}
+
+func (u *Updater) readAppState() *config.AppState {
+	state, err := u.appState.ReadAppState()
+	if err != nil {
+		u.Log.Errorf("Error reading the app state: %v", err)
+	}
+	return state
+}
+
+// Errors from saving the update state aren't worth bothering the user with; at
+// worst, we check or remind again.
+func (u *Updater) updateAppState(update func(state *config.AppState)) {
+	if err := u.appState.UpdateAppState(update); err != nil {
+		u.Log.Errorf("Error saving the app state: %v", err)
+	}
+}
+
+func (u *Updater) IsInstalling() bool {
+	return u.installing.Load()
+}
+
+// WaitForInstallToFinish waits until a running install is done replacing the
+// executable, and keeps later installs from starting. Call it before exiting.
+func (u *Updater) WaitForInstallToFinish() {
+	u.replaceMutex.Lock()
+}
+
+// CleanUpAfterUpdate removes files that an earlier update left behind
+func (u *Updater) CleanUpAfterUpdate() {
+	if u.CanInstallInPlace() {
+		cleanUpAfterUpdate(u.installation.ExecutablePath)
+	}
 }

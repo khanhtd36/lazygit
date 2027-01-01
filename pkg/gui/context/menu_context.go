@@ -67,6 +67,7 @@ type MenuViewModel struct {
 	filterAsYouType           bool
 	filterStarted             bool
 	onCancel                  func() error
+	closeKeys                 []gocui.Key
 	*FilteredListViewModel[*types.MenuItem]
 }
 
@@ -117,6 +118,14 @@ func (self *MenuViewModel) SetMenuItems(items []*types.MenuItem, columnAlignment
 
 func (self *MenuViewModel) SetOnCancel(onCancel func() error) {
 	self.onCancel = onCancel
+}
+
+func (self *MenuViewModel) SetCloseKeys(keys []gocui.Key) {
+	self.closeKeys = keys
+}
+
+func (self *MenuViewModel) CloseKeys() []gocui.Key {
+	return self.closeKeys
 }
 
 func (self *MenuViewModel) GetPrompt() string {
@@ -237,7 +246,7 @@ func (self *MenuViewModel) GetNonModelItems() []*NonModelItem {
 			result = append(result, &NonModelItem{
 				Index:   i,
 				Column:  1,
-				Content: style.FgGreen.SetBold().Sprint(formatListSectionHeader(menuItem.Section.Title)),
+				Content: formatListSectionHeader(menuItem.Section.Title),
 			})
 			prevSection = menuItem.Section
 		}
@@ -264,7 +273,9 @@ func (self *MenuContext) GetKeybindings(opts types.KeybindingsOpts) []*types.Bin
 
 	menuItemBindings := lo.Map(menuItemsWithKeys, func(item *types.MenuItem, _ int) *types.Binding {
 		return &types.Binding{
-			Keys:    item.Keys,
+			Keys: lo.Map(item.Keys, func(key gocui.Key, _ int) types.BindingKey {
+				return types.BindingKey{Key: key}
+			}),
 			Handler: func() error { return self.OnMenuPress(item) },
 		}
 	})

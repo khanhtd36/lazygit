@@ -6,12 +6,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/go-errors/errors"
 	"github.com/jesseduffield/generics/set"
 	"github.com/jesseduffield/lazygit/pkg/commands/models"
 	"github.com/jesseduffield/lazygit/pkg/commands/oscommands"
+	"github.com/jesseduffield/lazygit/pkg/utils"
 	"github.com/samber/lo"
 )
 
@@ -327,8 +329,8 @@ func (self *WorkingTreeCommands) removeEmptyDirs(removedFilePaths []string, sele
 
 func isUnderSelectedDir(path string, selectedDirs []string) bool {
 	isSubdir := func(parent, child string) bool {
-		rel, err := filepath.Rel(parent, child)
-		return err == nil && !strings.HasPrefix(rel, "..")
+		_, ok := utils.RelPathInside(parent, child)
+		return ok
 	}
 
 	return lo.SomeBy(selectedDirs, func(selectedDir string) bool {
@@ -359,6 +361,11 @@ func (self *WorkingTreeCommands) RemoveUntrackedDirFiles(node IFileNode) error {
 func (self *WorkingTreeCommands) DiscardUnstagedFileChanges(file *models.File) error {
 	cmdArgs := NewGitCmd("checkout").Arg("--", file.Path).ToArgv()
 	return self.cmd.New(cmdArgs).Run()
+}
+
+// DiscardUnstagedChanges discards the unstaged changes of the given files
+func (self *WorkingTreeCommands) DiscardUnstagedChanges(paths []string) error {
+	return runGitCmdOnPaths("checkout", paths, self.cmd)
 }
 
 // Escapes special characters in a filename for gitignore and exclude files, and prepends `/`
@@ -398,11 +405,16 @@ func (self *WorkingTreeCommands) WorktreeFileDiffCmdObj(node models.IFile, mode 
 
 	cmdArgs := NewGitCmd("diff").
 		ParseableDiffPrefixes().
-		AddCommonDiffArgs(self.diffRendererConfigManager, self.UserConfig(), mode).
+		AddCommonDiffArgs(self.diffRendererConfigManager, self.diffOptionsManager, mode).
 		Arg("--submodule").
 		Arg(fmt.Sprintf("--color=%s", mode.colorArg(self.diffRendererConfigManager))).
 		ArgIf(cached, "--cached").
 		ArgIf(noIndex, "--no-index").
+		// With diff.mnemonicPrefix, git puts 1/ and 2/ in front of the paths of a
+		// --no-index diff, for its first and second argument. Not every diff
+		// renderer strips these, and it then names the file 2/<path>. So use the
+		// prefixes that git uses for the file once it is added with --intent-to-add.
+		ArgIf(noIndex && self.config.GetDiffMnemonicPrefix(), "--src-prefix=i/", "--dst-prefix=w/").
 		Arg("--").
 		ArgIf(noIndex, "/dev/null").
 		Arg(paths...).
@@ -446,6 +458,35 @@ func (self *WorkingTreeCommands) NestedRepositoryHasUncommittedChanges(path stri
 	return strings.TrimSpace(output) != "", err
 }
 
+// ConflictStages returns the stages in which the index has versions of the file
+// at path, if the file has merge conflicts that aren't resolved yet. Stages 1, 2
+// and 3 are the base and the two sides of the conflicts. If a side deleted the
+// file, for example, the index has no version for it. For a file without
+// conflicts, it returns no stages.
+func (self *WorkingTreeCommands) ConflictStages(path string) ([]int, error) {
+	cmdArgs := NewGitCmd("ls-files").Arg("--unmerged", "-z", "--", path).ToArgv()
+	output, err := self.cmd.New(cmdArgs).DontLog().RunWithOutput()
+	if err != nil {
+		return nil, err
+	}
+
+	stages := []int{}
+	for entry := range strings.SplitSeq(strings.TrimSuffix(output, "\x00"), "\x00") {
+		// An entry is the mode, the hash and the stage of a version, and the path:
+		//	100644 0ff3bbb9c8bba2291654cd64067fa417ff54c508 1	file.txt
+		version, _, found := strings.Cut(entry, "\t")
+		if !found {
+			continue
+		}
+		stage, err := strconv.Atoi(version[strings.LastIndex(version, " ")+1:])
+		if err != nil {
+			return nil, fmt.Errorf("unexpected output of git ls-files: %q", entry)
+		}
+		stages = append(stages, stage)
+	}
+	return stages, nil
+}
+
 // UntrackedFilesCmdObj returns the command that lists the untracked files in
 // the given directory, for the main view
 func (self *WorkingTreeCommands) UntrackedFilesCmdObj(dirPath string) *oscommands.CmdObj {
@@ -471,7 +512,7 @@ func (self *WorkingTreeCommands) ShowFileDiff(from string, to string, reverse bo
 func (self *WorkingTreeCommands) ShowFileDiffCmdObj(from string, to string, reverse bool, fileNames []string, mode DiffMode) *oscommands.CmdObj {
 	cmdArgs := NewGitCmd("diff").
 		ParseableDiffPrefixes().
-		AddCommonDiffArgs(self.diffRendererConfigManager, self.UserConfig(), mode).
+		AddCommonDiffArgs(self.diffRendererConfigManager, self.diffOptionsManager, mode).
 		Arg("--submodule").
 		Arg(fmt.Sprintf("--color=%s", mode.colorArg(self.diffRendererConfigManager))).
 		Arg(from).

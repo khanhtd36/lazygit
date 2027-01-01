@@ -661,6 +661,25 @@ func TestParseAndFormatPlain(t *testing.T) {
 	}
 }
 
+// Git shows a file with merge conflicts as a combined diff, which compares it to
+// both sides of the conflicts.
+func TestParseCombinedDiff(t *testing.T) {
+	const combinedDiff = `diff --cc filename
+index 59069c1,4d385fd..0000000
+--- a/filename
++++ b/filename
+@@@ -1,2 -1,2 +1,6 @@@
+  apple
+++<<<<<<< HEAD
+ +orange
+++=======
++ grape
+++>>>>>>> branch
+`
+
+	assert.False(t, Parse(combinedDiff).ContainsChanges())
+}
+
 func TestLineNumberOfLine(t *testing.T) {
 	type scenario struct {
 		testName  string
@@ -951,4 +970,332 @@ func TestAdjustLineNumber(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOldLineNumber(t *testing.T) {
+	scenarios := []struct {
+		name       string
+		hunks      string
+		newLine    int
+		expected   int
+		expectedOk bool
+	}{
+		{
+			name:       "no hunks",
+			hunks:      "",
+			newLine:    7,
+			expected:   7,
+			expectedOk: true,
+		},
+		{
+			name:       "line before the only hunk",
+			hunks:      "@@ -10,2 +10,5 @@",
+			newLine:    9,
+			expected:   9,
+			expectedOk: true,
+		},
+		{
+			name:       "line after a modification that adds lines",
+			hunks:      "@@ -10,2 +10,5 @@",
+			newLine:    15,
+			expected:   12,
+			expectedOk: true,
+		},
+		{
+			name:       "line after a modification of a single line",
+			hunks:      "@@ -3 +3 @@ func main() {",
+			newLine:    4,
+			expected:   4,
+			expectedOk: true,
+		},
+		{
+			name:       "line right after an insertion",
+			hunks:      "@@ -5,0 +6,2 @@",
+			newLine:    8,
+			expected:   6,
+			expectedOk: true,
+		},
+		{
+			name:       "line right before an insertion",
+			hunks:      "@@ -5,0 +6,2 @@",
+			newLine:    5,
+			expected:   5,
+			expectedOk: true,
+		},
+		{
+			name:       "line right after a deletion",
+			hunks:      "@@ -6,2 +5,0 @@",
+			newLine:    6,
+			expected:   8,
+			expectedOk: true,
+		},
+		{
+			name:       "line right before a deletion",
+			hunks:      "@@ -6,2 +5,0 @@",
+			newLine:    5,
+			expected:   5,
+			expectedOk: true,
+		},
+		{
+			name:       "insertion at the start of the file",
+			hunks:      "@@ -0,0 +1,3 @@",
+			newLine:    4,
+			expected:   1,
+			expectedOk: true,
+		},
+		{
+			name:       "line between hunks",
+			hunks:      "@@ -2,0 +3,4 @@\n@@ -20,3 +24 @@",
+			newLine:    10,
+			expected:   6,
+			expectedOk: true,
+		},
+		{
+			name:       "modified line",
+			hunks:      "@@ -2,0 +3,4 @@\n@@ -20 +24 @@",
+			newLine:    24,
+			expected:   20,
+			expectedOk: true,
+		},
+		{
+			name:       "line of a change that replaces fewer lines",
+			hunks:      "@@ -10,2 +10,5 @@",
+			newLine:    13,
+			expected:   11,
+			expectedOk: true,
+		},
+		{
+			name:       "added line",
+			hunks:      "@@ -2,0 +3,4 @@",
+			newLine:    4,
+			expectedOk: false,
+		},
+		{
+			name:       "line after several hunks",
+			hunks:      "@@ -2,0 +3,4 @@\n@@ -20,3 +24 @@",
+			newLine:    30,
+			expected:   28,
+			expectedOk: true,
+		},
+	}
+
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			oldLine, ok := Parse(s.hunks).OldLineNumber(s.newLine)
+			assert.Equal(t, s.expectedOk, ok)
+			if s.expectedOk {
+				assert.Equal(t, s.expected, oldLine)
+			}
+		})
+	}
+}
+
+func TestOldLinesOfLine(t *testing.T) {
+	// Adds new line 4 after old line 3; replaces old lines 10-12 with new lines
+	// 11-13, in another order; replaces old lines 20-22 with new line 21; and
+	// deletes old lines 30-31
+	const hunks = `@@ -3,0 +4 @@
++added
+@@ -10,3 +11,3 @@
+-	alpha := 1
+-	beta := 2
+-	gamma := 3
++	gamma := 3 // three
++	alpha := 1 // one
++	beta := 2 // two
+@@ -20,3 +21 @@
+-	if itemId == "" {
+-		return nil
+-	}
++	itemIds = lo.Compact(itemIds)
+@@ -30,2 +28,0 @@
+-gone
+-gone too
+`
+
+	scenarios := []struct {
+		name     string
+		newLine  int
+		expected []int
+	}{
+		{
+			name:     "line before all hunks",
+			newLine:  2,
+			expected: []int{2},
+		},
+		{
+			name:     "added line",
+			newLine:  4,
+			expected: []int{},
+		},
+		{
+			name:     "line between hunks",
+			newLine:  8,
+			expected: []int{7},
+		},
+		{
+			name:     "changed line whose replaced line is elsewhere in the change",
+			newLine:  11,
+			expected: []int{12},
+		},
+		{
+			name:     "another changed line of the same change",
+			newLine:  12,
+			expected: []int{10},
+		},
+		{
+			name:     "changed line that is similar to none of the lines that it replaces",
+			newLine:  21,
+			expected: []int{20, 21, 22},
+		},
+		{
+			name:     "line after a deletion",
+			newLine:  29,
+			expected: []int{32},
+		},
+	}
+
+	patch := Parse(hunks)
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			assert.Equal(t, s.expected, patch.OldLinesOfLine(s.newLine))
+		})
+	}
+}
+
+func TestOldLineRange(t *testing.T) {
+	// Adds new lines 4-5 after old line 3, replaces old lines 10-14 with new
+	// lines 12-13, and old lines 20-21 with new lines 19-22
+	const hunks = "@@ -3,0 +4,2 @@\n@@ -10,5 +12,2 @@\n@@ -20,2 +19,4 @@"
+
+	scenarios := []struct {
+		name          string
+		hunks         string
+		newStart      int
+		newEnd        int
+		expectedStart int
+		expectedEnd   int
+		expectedOk    bool
+	}{
+		{
+			name:          "no hunks",
+			hunks:         "",
+			newStart:      5,
+			newEnd:        7,
+			expectedStart: 5,
+			expectedEnd:   7,
+			expectedOk:    true,
+		},
+		{
+			name:          "unchanged lines",
+			hunks:         hunks,
+			newStart:      6,
+			newEnd:        11,
+			expectedStart: 4,
+			expectedEnd:   9,
+			expectedOk:    true,
+		},
+		{
+			name:          "range that starts with added lines",
+			hunks:         hunks,
+			newStart:      4,
+			newEnd:        8,
+			expectedStart: 4,
+			expectedEnd:   6,
+			expectedOk:    true,
+		},
+		{
+			name:          "range that ends with added lines",
+			hunks:         hunks,
+			newStart:      1,
+			newEnd:        5,
+			expectedStart: 1,
+			expectedEnd:   3,
+			expectedOk:    true,
+		},
+		{
+			name:       "only added lines",
+			hunks:      hunks,
+			newStart:   4,
+			newEnd:     5,
+			expectedOk: false,
+		},
+		{
+			name:          "range that ends with a change that replaces more lines",
+			hunks:         hunks,
+			newStart:      6,
+			newEnd:        13,
+			expectedStart: 4,
+			expectedEnd:   14,
+			expectedOk:    true,
+		},
+		{
+			name:          "range that ends in the middle of a change",
+			hunks:         hunks,
+			newStart:      6,
+			newEnd:        12,
+			expectedStart: 4,
+			expectedEnd:   10,
+			expectedOk:    true,
+		},
+		{
+			name:          "range that starts in the middle of a change",
+			hunks:         hunks,
+			newStart:      13,
+			newEnd:        16,
+			expectedStart: 11,
+			expectedEnd:   17,
+			expectedOk:    true,
+		},
+		{
+			name:          "range that ends with a change that replaces fewer lines",
+			hunks:         hunks,
+			newStart:      15,
+			newEnd:        22,
+			expectedStart: 16,
+			expectedEnd:   21,
+			expectedOk:    true,
+		},
+		{
+			name:       "new file",
+			hunks:      "@@ -0,0 +1,3 @@",
+			newStart:   1,
+			newEnd:     3,
+			expectedOk: false,
+		},
+	}
+
+	for _, s := range scenarios {
+		t.Run(s.name, func(t *testing.T) {
+			oldStart, oldEnd, ok := Parse(s.hunks).OldLineRange(s.newStart, s.newEnd)
+			assert.Equal(t, s.expectedOk, ok)
+			if s.expectedOk {
+				assert.Equal(t, s.expectedStart, oldStart)
+				assert.Equal(t, s.expectedEnd, oldEnd)
+			}
+		})
+	}
+}
+
+func TestChangesLine(t *testing.T) {
+	// Adds new lines 3-6 after old line 2, and replaces old line 20 with new
+	// line 24
+	p := Parse("@@ -2,0 +3,4 @@\n@@ -20 +24 @@")
+	assert.False(t, p.ChangesLine(2))
+	assert.True(t, p.ChangesLine(3))
+	assert.True(t, p.ChangesLine(6))
+	assert.False(t, p.ChangesLine(7))
+	assert.True(t, p.ChangesLine(24))
+	assert.False(t, p.ChangesLine(25))
+}
+
+func TestLinesDeletedAfter(t *testing.T) {
+	// Deletes old lines 1-2 at the start of the file, old lines 6-8 after new
+	// line 3, and replaces old line 20 with new line 15
+	p := Parse("@@ -1,2 +0,0 @@\n@@ -6,3 +3,0 @@\n@@ -20 +15 @@")
+	assert.Equal(t, []int{1, 2}, p.LinesDeletedAfter(0))
+	assert.Equal(t, []int{6, 7, 8}, p.LinesDeletedAfter(3))
+	assert.Empty(t, p.LinesDeletedAfter(4))
+	assert.Empty(t, p.LinesDeletedAfter(14))
+	assert.Empty(t, p.LinesDeletedAfter(15))
 }

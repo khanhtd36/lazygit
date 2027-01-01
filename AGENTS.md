@@ -14,12 +14,17 @@ Windows box has only `just`).
   whenever you add/remove/rename an integration test or change keybindings, and
   commit the result. CI fails if these are stale.
 - `just format` — `go tool gofumpt -l -w .`. Run before every commit.
-- `just build` — build the binary.
+- `just build` — build the binary. It doesn't compile `_test.go` files, so if
+  you change an interface, also run `just unit-test`. This catches test doubles
+  such as `fakeGuiDriver` that no longer implement the interface.
 - `just unit-test` — `go test ./... -short`.
 - `just e2e` — run all integration tests headlessly; `just e2e <name>` runs a
   single one headlessly too. `just e2e-cli <name>` runs one with a visible UI
-  (most useful with `--sandbox` or `--slow`).
-- `just lint` — run golangci-lint.
+  (most useful with `--sandbox` or `--slow`). Before handing off, also run each
+  integration test that you added or changed under the race detector, with
+  `just e2e-race <name>`. CI runs the whole suite this way, so a race in a test
+  fails CI even if the test passes without the detector.
+- `just lint` — run golangci-lint. Run before every commit.
 
 ## Prefer gopls MCP tools for Go symbol questions
 
@@ -382,6 +387,55 @@ self.c.Refresh(types.RefreshOptions{
 
 `Then` is a `func() error` and works with any non-`ASYNC` mode.
 
+## Fix data races when you find them
+
+I don't want any known data races in the codebase. So if you come across one
+while working on something else, fix it in the same session, even if it
+predates the branch and has nothing to do with the task. Raise it first, and
+suggest where the fix should go. A small fix that is unrelated to the branch
+usually works best on a branch of its own that the current branch is then
+rebased onto, so that it can be merged without waiting for the rest. If the fix
+is entangled with the branch's own code, it belongs in the branch.
+
+## Mutexes inside a type are fine
+
+State that many readers access, such as the model, is changed on the UI thread,
+because making every reader take a lock is impractical. If a mutex is local to
+one type, or hidden behind its API so that callers don't know about it, use the
+mutex. `PatchBuilder.mutex` and `View.writeMutex` are examples.
+
+## Use `deadlock.Mutex`
+
+Declare mutexes as `deadlock.Mutex` or `deadlock.RWMutex` from
+`github.com/sasha-s/go-deadlock`, not as the types from `sync`. In `-debug`
+builds, which the integration tests use, go-deadlock reports lock-order
+inversions and locks that wait too long.
+
+Test binaries run these checks too, and they make benchmarks much slower. So if
+you add the first benchmark to a package, give the package a `TestMain` that
+calls `deadlocktest.Run`, as `pkg/gocui/main_test.go` does. It turns the checks
+off when benchmarks run.
+
+## No UI-thread detection in production code
+
+Don't let production code check at runtime whether it runs on the UI thread. Go
+has no API for goroutine identity. `petermattis/goid` reads Go runtime
+internals, and it can return wrong ids when it lags behind a new Go release. If
+code must behave differently on and off the UI thread, let the caller say which
+one it is on. Prefer separate entry points, such as `Refresh` and
+`RefreshFromWorker`, over a bool parameter. Use goid only to assert that a
+caller picked the right one, and only in builds with `-debug`. The integration
+tests run with `-debug`, so they catch a wrong call.
+
+## Use `WorktreePath()` for paths in the working tree
+
+To make the path of a file in the working tree relative, for example with
+`filepath.Rel`, use `self.c.Git().RepoPaths.WorktreePath()` as the base, not
+`RepoPath()`. In a linked worktree, `RepoPath()` is the main repository, and
+only `WorktreePath()` is the checkout that contains the files. Both are the same
+in the main worktree, so code that uses `RepoPath()` works there and breaks in a
+linked worktree. Test such code from a linked worktree too.
+
 ## Integration test conventions
 
 Don't bind views to local variables. Always chain method calls directly from
@@ -389,10 +443,39 @@ Don't bind views to local variables. Always chain method calls directly from
 followed by `filesView.Lines(...)` are not how tests in this repo are written;
 keep the call site fluent.
 
+## gofumpt and the `EXPECTED`/`ACTUAL` pattern
+
+When a commit demonstrates a bug, its test asserts the buggy behavior and keeps
+the correct expectation in a `/* EXPECTED: … ACTUAL: */` comment. The fix
+commit then deletes the markers and the buggy lines. If the markers split an
+alignment group, for example in a struct literal, gofumpt re-aligns the lines
+around them after the fix, and the fix commit's diff fills up with whitespace
+changes. In that case, give the whole block the alignment that it will have
+after the fix, and don't run `just format` on that file in the demonstration
+commit. Say in its commit message that the file isn't formatted on purpose, and
+why. A fix commit that shows only the fix is worth one commit that isn't
+formatted, and CI only checks the tip of a branch.
+
 ## Use stretchr/testify for assertions
 
 Prefer `assert.Equal` (and friends) over hand-rolled `if` checks. The failure
 messages are more useful and the intent is clearer at a glance.
+
+## Unit tests that run git must unset GIT_DIR
+
+Integration tests run git with an environment of their own (see
+`NewTestEnvironment`), but unit tests inherit the environment of `go test`. If
+a unit test runs git, directly or through the code under test, call
+`gittest.UnsetGitRepoEnvVars(t)` before it does.
+
+Without it, git can operate on the lazygit repository instead of the test's own
+one. `git rebase --exec` sets `GIT_DIR` when it runs in a linked worktree, so
+`git rebase -x "just check"` runs the tests with `GIT_DIR` pointing to the
+worktree's repository. A `git init` in the test's temporary directory then
+reinitializes that repository and sets `core.bare = true` in its config.
+
+Also call `gittest.UseEmptyGitConfig(t)`, so that settings such as
+`core.autocrlf`, which Git for Windows turns on, don't change the result.
 
 ## Translatable strings use Go templates, not `%s`
 
@@ -440,58 +523,6 @@ effort to keep a new field name within the current widest name in the block
 fit. This is a soft preference, not a rule: the usual "best name wins" still
 applies, so don't mangle a name past the point of readability just to save a
 column. Applies only to `pkg/i18n/english.go`.
-
-## Code comments are for future readers, not development history
-
-Comments in source code explain _why this code is shaped the way it is_. They
-are not the place to narrate the path we took during development — what was
-tried first, what didn't work, what's "more reliable" or "cleaner" than some
-alternative. That framing is interesting in the moment, but it's noise to
-everyone who reads the file later: the rejected alternative is nowhere in the
-file, so the comparison is meaningless to them.
-
-Avoid phrasings like:
-
-- "more reliable than triggering one manually"
-- "cleaner than the previous approach"
-- "we used to ... but ..."
-- "after trying X, we found Y"
-- "X rather than Y", where Y is what the code did before the change
-
-The iteration story is sometimes worth preserving — but it belongs in the
-commit message, which is the durable record of _why this change was made_. The
-code comment should make sense to someone who has never seen any prior version
-and is just trying to understand the file as it currently exists.
-
-The tell is subtler than an explicit "we used to". A comment that justifies the
-code against an alternative — "run it on a worker rather than blocking the UI",
-"switch panels in `Then` rather than a moment earlier" — is history in disguise
-whenever that alternative is what the code did before the change. It reads as
-ordinary rationale, but the reader has no way to know the contrast is with a
-version that no longer exists.
-
-So the check to apply is: would you have written this comment if you were
-writing the file from scratch, with no diff in mind? If not, the sentence
-belongs in the commit message.
-
-## Don't justify routine call sites
-
-If the codebase calls a helper in twenty places without explanation, your
-twenty-first call site doesn't need one either. A comment there says "something
-here is unusual"; when nothing is, it's noise — and it invites exactly the kind
-of before/after justification the section above warns about. Look at the
-neighboring call sites before writing one: if they're bare, match them.
-
-## Don't present "live with the bug" as an option
-
-When you're investigating a defect and laying out fix options for the user,
-"accept the race / leave it as-is / document it and move on" is not one of
-them. A known race condition, data corruption, or correctness violation is a
-bug that needs a real fix, not a tradeoff. Even if the failure rate is low,
-even if the window is tiny, even if no current code path appears to hit it —
-present actual fixes. If a real fix is genuinely out of reach (e.g. it
-requires API changes you can't make), say so plainly; don't dress "no fix"
-up as a viable option in a numbered list alongside real ones.
 
 ## Don't edit files under `docs/`
 

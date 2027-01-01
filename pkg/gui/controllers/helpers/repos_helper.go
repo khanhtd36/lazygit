@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -50,6 +51,12 @@ func (self *ReposHelper) EnterSubmodule(submodule *models.SubmoduleConfig) error
 		return nil
 	}
 
+	return self.enterSubmoduleAt(submodule.FullPath())
+}
+
+// enterSubmoduleAt switches to the submodule of the current repo whose
+// worktree is at path. Escape goes back to the current repo from there.
+func (self *ReposHelper) enterSubmoduleAt(path string) error {
 	wd, err := os.Getwd()
 	if err != nil {
 		return err
@@ -59,7 +66,7 @@ func (self *ReposHelper) EnterSubmodule(submodule *models.SubmoduleConfig) error
 		GitLocationEnvVars: self.c.Git().RepoPaths.GitLocationEnvVars(),
 	})
 
-	return self.switchTo(submodule.FullPath(), self.c.Tr.ErrRepositoryMovedOrDeleted, context.NO_CONTEXT)
+	return self.switchTo(path, self.c.Tr.ErrRepositoryMovedOrDeleted, context.NO_CONTEXT)
 }
 
 // What a repo has checked out. Exactly one of the two fields is set.
@@ -69,12 +76,6 @@ type headInfo struct {
 	// The commit HEAD is detached at.
 	hash string
 }
-
-// The branch git names in the HEAD file of a repo that keeps its refs in a
-// reftable. The refs live in a binary table there, and the name in HEAD
-// resolves nowhere, so that a reader of the file gets an error instead of a
-// stale answer.
-const reftablePlaceholderBranch = ".invalid"
 
 // readHeadInfo reads the HEAD file of the repo at repoPath to find out what it
 // has checked out, and reports whether that worked.
@@ -90,10 +91,10 @@ func readHeadInfo(repoPath string) (headInfo, bool) {
 	}
 
 	head := strings.TrimSpace(string(content))
+	if head == git_commands.ReftableHeadStub {
+		return headInfo{}, false
+	}
 	if branch, ok := strings.CutPrefix(head, "ref: refs/heads/"); ok {
-		if branch == reftablePlaceholderBranch {
-			return headInfo{}, false
-		}
 		return headInfo{branch: branch}, true
 	}
 	return headInfo{hash: head}, true
@@ -271,21 +272,27 @@ func (self *ReposHelper) recentRepoMenuItem(entry recentRepoEntry, widths recent
 			if self.switchRefusedBecauseBusy() {
 				return nil
 			}
-			// if we were in a submodule, we want to forget about that stack of repos
-			// so that hitting escape in the new repo does nothing
-			self.c.State().GetRepoPathStack().Clear()
-			return self.switchTo(entry.path, self.c.Tr.ErrRepositoryMovedOrDeleted, context.NO_CONTEXT)
+			return self.switchToOtherRepo(entry.path)
 		},
 	}
 }
 
+// switchToOtherRepo switches to the repo or worktree at path, which isn't a
+// submodule of the current repo
+func (self *ReposHelper) switchToOtherRepo(path string) error {
+	// if we were in a submodule, we want to forget about that stack of repos
+	// so that hitting escape in the new repo does nothing
+	self.c.State().GetRepoPathStack().Clear()
+	return self.switchTo(path, self.c.Tr.ErrRepositoryMovedOrDeleted, context.NO_CONTEXT)
+}
+
 func (self *ReposHelper) CreateRecentReposMenu() error {
-	// we'll show an empty panel if there are no recent repos
-	recentRepoPaths := []string{}
-	if len(self.c.GetAppState().RecentRepos) > 0 {
-		// we skip the first one because we're currently in it
-		recentRepoPaths = self.c.GetAppState().RecentRepos[1:]
+	currentRepo, err := os.Getwd()
+	if err != nil {
+		return err
 	}
+	// Don't offer the repo we're in
+	recentRepoPaths := lo.Without(self.c.ReadAppState().RecentRepos, currentRepo)
 
 	currentBranches := make([]string, len(recentRepoPaths))
 
@@ -336,6 +343,24 @@ func (self *ReposHelper) DispatchSwitchTo(path string, errMsg string, contextKey
 		return nil
 	}
 	return self.switchTo(path, errMsg, contextKey)
+}
+
+// SwitchToRepoOfFile switches to the repo or worktree at worktree, which has a
+// file whose origin a request from another lazygit process asks to show.
+// superprojects are the worktrees of the repos that it is a submodule of. If
+// one of them is the current repo, escape goes back to the current repo from
+// there, as if the user had entered the submodule from the submodules panel,
+// which lists nested submodules too. It returns an error if it can't switch,
+// for example because an operation is in progress.
+func (self *ReposHelper) SwitchToRepoOfFile(worktree string, superprojects []string) error {
+	if self.c.GocuiGui().Busy() {
+		return errors.New(self.c.Tr.CantSwitchWhileOperationInProgress)
+	}
+
+	if slices.Contains(superprojects, self.c.Git().RepoPaths.WorktreePath()) {
+		return self.enterSubmoduleAt(worktree)
+	}
+	return self.switchToOtherRepo(worktree)
 }
 
 // switchRefusedBecauseBusy reports (and shows a toast) whether a repo switch

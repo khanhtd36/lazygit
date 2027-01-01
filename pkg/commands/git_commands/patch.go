@@ -134,6 +134,8 @@ type ApplyPatchOpts struct {
 	Cached   bool
 	Index    bool
 	Reverse  bool
+	// Only find out whether the patch applies, without applying it
+	Check bool
 }
 
 func (self *PatchCommands) ApplyCustomPatch(reverse bool, turnAddedFilesIntoDiffAgainstEmptyFile bool) error {
@@ -161,10 +163,17 @@ func (self *PatchCommands) applyPatchFile(filepath string, opts ApplyPatchOpts) 
 		ArgIf(opts.Cached, "--cached").
 		ArgIf(opts.Index, "--index").
 		ArgIf(opts.Reverse, "--reverse").
+		ArgIf(opts.Check, "--check").
 		Arg(filepath).
 		ToArgv()
 
-	return self.cmd.New(cmdArgs).Run()
+	cmdObj := self.cmd.New(cmdArgs)
+	if opts.Check {
+		// Asking whether something can be done isn't doing it, so it isn't something
+		// for the command log.
+		cmdObj = cmdObj.DontLog()
+	}
+	return cmdObj.Run()
 }
 
 func (self *PatchCommands) SaveTemporaryPatch(patch string) (string, error) {
@@ -178,6 +187,8 @@ func (self *PatchCommands) SaveTemporaryPatch(patch string) (string, error) {
 
 // DeletePatchesFromCommit applies a patch in reverse for a commit
 func (self *PatchCommands) DeletePatchesFromCommit(commits []*models.Commit, commitIndex int) error {
+	commits = onlyCommitsOfCurrentBranch(commits, &commitIndex)
+
 	if err := self.rebase.BeginInteractiveRebaseForCommit(commits, commitIndex, false); err != nil {
 		return err
 	}
@@ -189,7 +200,7 @@ func (self *PatchCommands) DeletePatchesFromCommit(commits []*models.Commit, com
 	}
 
 	// time to amend the selected commit
-	if err := self.commit.AmendHead(); err != nil {
+	if err := self.commit.AmendHead(commits[commitIndex]); err != nil {
 		return err
 	}
 
@@ -203,7 +214,13 @@ func (self *PatchCommands) DeletePatchesFromCommit(commits []*models.Commit, com
 }
 
 func (self *PatchCommands) MovePatchToSelectedCommit(commits []*models.Commit, sourceCommitIdx int, destinationCommitIdx int) error {
+	commits = onlyCommitsOfCurrentBranch(commits, &sourceCommitIdx, &destinationCommitIdx)
+
 	if sourceCommitIdx < destinationCommitIdx {
+		// The patch is applied twice below. Take it only once, because the user
+		// can change it while this runs.
+		patch := self.PatchBuilder.PatchToApply(false, false)
+
 		// Passing true for keepCommitsThatBecomeEmpty: if the moved-from
 		// commit becomes empty, we want to keep it, mainly for consistency with
 		// moving the patch to a *later* commit, which behaves the same.
@@ -211,15 +228,20 @@ func (self *PatchCommands) MovePatchToSelectedCommit(commits []*models.Commit, s
 			return err
 		}
 
+		if err := self.pickCopyWithPatchInParent(commits[sourceCommitIdx], patch); err != nil {
+			_ = self.rebase.AbortRebase()
+			return err
+		}
+
 		// apply each patch forward
-		if err := self.ApplyCustomPatch(false, false); err != nil {
+		if err := self.ApplyPatch(patch, ApplyPatchOpts{Index: true, ThreeWay: true}); err != nil {
 			// Don't abort the rebase here; this might cause conflicts, so give
 			// the user a chance to resolve them
 			return err
 		}
 
 		// amend the destination commit
-		if err := self.commit.AmendHead(); err != nil {
+		if err := self.commit.AmendHead(commits[destinationCommitIdx]); err != nil {
 			return err
 		}
 
@@ -267,7 +289,7 @@ func (self *PatchCommands) MovePatchToSelectedCommit(commits []*models.Commit, s
 	}
 
 	// amend the source commit
-	if err := self.commit.AmendHead(); err != nil {
+	if err := self.commit.AmendHead(commits[sourceCommitIdx]); err != nil {
 		return err
 	}
 
@@ -291,7 +313,7 @@ func (self *PatchCommands) MovePatchToSelectedCommit(commits []*models.Commit, s
 		}
 
 		// amend the destination commit
-		if err := self.commit.AmendHead(); err != nil {
+		if err := self.commit.AmendHead(commits[destinationCommitIdx]); err != nil {
 			return err
 		}
 
@@ -307,6 +329,8 @@ func (self *PatchCommands) MovePatchToSelectedCommit(commits []*models.Commit, s
 }
 
 func (self *PatchCommands) MovePatchIntoIndex(commits []*models.Commit, commitIdx int, stash bool) error {
+	commits = onlyCommitsOfCurrentBranch(commits, &commitIdx)
+
 	if stash {
 		if err := self.stash.Push(fmt.Sprintf(self.Tr.AutoStashForMovingPatchToIndex, commits[commitIdx].ShortHash())); err != nil {
 			return err
@@ -325,7 +349,7 @@ func (self *PatchCommands) MovePatchIntoIndex(commits []*models.Commit, commitId
 	}
 
 	// amend the commit
-	if err := self.commit.AmendHead(); err != nil {
+	if err := self.commit.AmendHead(commits[commitIdx]); err != nil {
 		return err
 	}
 
@@ -367,6 +391,8 @@ func (self *PatchCommands) PullPatchIntoNewCommit(
 	commitSummary string,
 	commitDescription string,
 ) error {
+	commits = onlyCommitsOfCurrentBranch(commits, &commitIdx)
+
 	if err := self.rebase.BeginInteractiveRebaseForCommit(commits, commitIdx, false); err != nil {
 		return err
 	}
@@ -377,7 +403,7 @@ func (self *PatchCommands) PullPatchIntoNewCommit(
 	}
 
 	// amend the commit
-	if err := self.commit.AmendHead(); err != nil {
+	if err := self.commit.AmendHead(commits[commitIdx]); err != nil {
 		return err
 	}
 
@@ -410,11 +436,22 @@ func (self *PatchCommands) PullPatchIntoNewCommitBefore(
 	commitSummary string,
 	commitDescription string,
 ) error {
+	commits = onlyCommitsOfCurrentBranch(commits, &commitIdx)
+
+	// The patch is applied twice below. Take it only once, because the user can
+	// change it while this runs.
+	patch := self.PatchBuilder.PatchToApply(false, false)
+
 	if err := self.rebase.BeginInteractiveRebaseForCommit(commits, commitIdx+1, true); err != nil {
 		return err
 	}
 
-	if err := self.ApplyCustomPatch(false, false); err != nil {
+	if err := self.pickCopyWithPatchInParent(commits[commitIdx], patch); err != nil {
+		_ = self.rebase.AbortRebase()
+		return err
+	}
+
+	if err := self.ApplyPatch(patch, ApplyPatchOpts{Index: true, ThreeWay: true}); err != nil {
 		_ = self.rebase.AbortRebase()
 		return err
 	}
@@ -425,6 +462,110 @@ func (self *PatchCommands) PullPatchIntoNewCommitBefore(
 
 	self.PatchBuilder.Reset()
 	return self.rebase.ContinueRebase()
+}
+
+// When moving the patch to an earlier commit, or into a new commit before the
+// one it was built from, we first apply it there, and the rebase then picks
+// the commit that the patch was built from. Picking that commit unchanged
+// would rely on git noticing that the patch is already applied, and git
+// doesn't always notice this. If the patch contains only some of several
+// adjacent added lines, the pick conflicts; if git can place the patch's added
+// lines in more than one position, it may add them a second time. So we make
+// the rebase pick a copy of the commit instead, whose parent already contains
+// the patch.
+func (self *PatchCommands) pickCopyWithPatchInParent(commit *models.Commit, patch string) error {
+	copyHash, err := self.copyCommitWithPatchInParent(commit, patch)
+	if err != nil {
+		return err
+	}
+
+	return self.rebase.ChangeTodoCommit(commit.Hash(), copyHash)
+}
+
+// Creates a copy of the given commit, with the same tree, author, and message,
+// whose parent is the commit's original parent with the given patch applied.
+// It does this without touching the working tree or the index.
+func (self *PatchCommands) copyCommitWithPatchInParent(commit *models.Commit, patch string) (string, error) {
+	indexDir, err := os.MkdirTemp(self.os.GetTempDir(), "index")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(indexDir)
+	indexFileEnvVar := "GIT_INDEX_FILE=" + filepath.Join(indexDir, "index")
+
+	cmd := self.cmd.New(NewGitCmd("read-tree").Arg(commit.Parents()[0]).ToArgv())
+	err = cmd.AddEnvVars(indexFileEnvVar).DontLog().Run()
+	if err != nil {
+		return "", err
+	}
+
+	patchFilePath, err := self.SaveTemporaryPatch(patch)
+	if err != nil {
+		return "", err
+	}
+	cmd = self.cmd.New(NewGitCmd("apply").Arg("--cached", patchFilePath).ToArgv())
+	err = cmd.AddEnvVars(indexFileEnvVar).DontLog().Run()
+	if err != nil {
+		return "", err
+	}
+
+	cmd = self.cmd.New(NewGitCmd("write-tree").ToArgv())
+	tree, _, err := cmd.AddEnvVars(indexFileEnvVar).DontLog().RunWithOutputs()
+	if err != nil {
+		return "", err
+	}
+
+	cmd = self.cmd.New(NewGitCmd("cat-file").Arg("commit", commit.Hash()).ToArgv())
+	commitObject, _, err := cmd.DontLog().RunWithOutputs()
+	if err != nil {
+		return "", err
+	}
+
+	parentHash, err := self.writeCommitObject(
+		commitObjectWithHeader(commitObject, "tree", strings.TrimSpace(tree)))
+	if err != nil {
+		return "", err
+	}
+
+	return self.writeCommitObject(commitObjectWithHeader(commitObject, "parent", parentHash))
+}
+
+func (self *PatchCommands) writeCommitObject(commitObject string) (string, error) {
+	cmd := self.cmd.New(
+		NewGitCmd("hash-object").
+			Arg("-t", "commit", "-w", "--stdin").ToArgv())
+	hash, _, err := cmd.
+		SetStdin(commitObject).
+		DontLog().
+		RunWithOutputs()
+	return strings.TrimSpace(hash), err
+}
+
+// Returns the given raw commit object with the value of the given header
+// replaced. The commit's signature is dropped, since it no longer matches.
+func commitObjectWithHeader(commitObject string, name string, value string) string {
+	headers, message, _ := strings.Cut(commitObject, "\n\n")
+
+	newHeaders := []string{}
+	isInSignature := false
+	for line := range strings.SplitSeq(headers, "\n") {
+		// Continuation lines of a multi-line header start with a space
+		if isInSignature && strings.HasPrefix(line, " ") {
+			continue
+		}
+
+		isInSignature = strings.HasPrefix(line, "gpgsig ") || strings.HasPrefix(line, "gpgsig-sha256 ")
+		if isInSignature {
+			continue
+		}
+
+		if strings.HasPrefix(line, name+" ") {
+			line = name + " " + value
+		}
+		newHeaders = append(newHeaders, line)
+	}
+
+	return strings.Join(newHeaders, "\n") + "\n\n" + message
 }
 
 // We have just applied a patch in reverse to discard it from a commit; if we

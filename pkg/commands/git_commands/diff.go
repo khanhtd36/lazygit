@@ -52,6 +52,8 @@ func (self *DiffCommands) ProbeDiffRendererEmitsMetadata() bool {
 		if command, err := manager.GetExternalDiffCommand(values); err == nil && command != "" {
 			return self.externalDiffEmitsMetadata(command)
 		}
+	case config.DiffRendererType_Builtin:
+		return true
 	case config.DiffRendererType_RawGit:
 		// git describes only the formats whose output can't be read back as a diff, and
 		// asked with the renderer's own arguments it answers for exactly the format
@@ -147,7 +149,7 @@ func (self *DiffCommands) DiffCmdObj(diffArgs []string, mode DiffMode) *oscomman
 	return self.cmd.New(
 		NewGitCmd("diff").
 			ParseableDiffPrefixes().
-			AddCommonDiffArgs(self.diffRendererConfigManager, self.UserConfig(), mode).
+			AddCommonDiffArgs(self.diffRendererConfigManager, self.diffOptionsManager, mode).
 			Arg("--submodule").
 			Arg(fmt.Sprintf("--color=%s", mode.colorArg(self.diffRendererConfigManager))).
 			Arg(diffArgs...).
@@ -167,7 +169,7 @@ func (self *DiffCommands) DiffCmdObj(diffArgs []string, mode DiffMode) *oscomman
 func (self *DiffCommands) CustomPatchDiffCmdObj(dir string, mode DiffMode) *oscommands.CmdObj {
 	return self.cmd.New(
 		NewGitCmd("diff").
-			AddCommonDiffArgs(self.diffRendererConfigManager, self.UserConfig(), mode).
+			AddCommonDiffArgs(self.diffRendererConfigManager, self.diffOptionsManager, mode).
 			NoLineEndingConversion().
 			Arg("--no-index").
 			Arg("--no-prefix").

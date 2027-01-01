@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jesseduffield/generics/set"
+	"github.com/jesseduffield/lazygit/pkg/commands/git_commands"
 	"github.com/jesseduffield/lazygit/pkg/commands/models"
 	"github.com/jesseduffield/lazygit/pkg/gocui"
 	"github.com/jesseduffield/lazygit/pkg/gui/context"
@@ -178,6 +180,22 @@ func (self *MainViewController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 			Tooltip:           self.c.Tr.OpenPullRequestAtSelectedLineTooltip,
 		},
 		{
+			Keys:              opts.GetKeys(opts.Config.Main.ShowOriginOfLine),
+			Handler:           self.showOriginOfLine,
+			Description:       self.c.Tr.ShowOriginOfLine,
+			DescriptionFunc:   self.lineOriginDescription(self.c.Tr.ShowOriginOfLine),
+			GetDisabledReason: self.showOriginOfLineDisabledReason,
+			Tooltip:           self.c.Tr.ShowOriginOfLineTooltip,
+		},
+		{
+			Keys:              opts.GetKeys(opts.Config.Main.FindMatchingDiffLine),
+			Handler:           self.findMatchingDiffLine,
+			Description:       self.c.Tr.FindMatchingDiffLine,
+			DescriptionFunc:   self.findMatchingDiffLineDescription,
+			GetDisabledReason: self.findMatchingDiffLineDisabledReason,
+			Tooltip:           self.c.Tr.FindMatchingDiffLineTooltip,
+		},
+		{
 			Keys:            opts.GetKeys(opts.Config.Universal.Return),
 			Handler:         self.escape,
 			Description:     self.c.Tr.ExitFocusedMainView,
@@ -241,6 +259,14 @@ func (self *MainViewController) GetKeybindings(opts types.KeybindingsOpts) []*ty
 		{Tag: "navigation", Keys: opts.GetKeys(opts.Config.Universal.GotoBottom), Handler: self.handleGotoBottom, Description: self.c.Tr.GotoBottom},
 		{Tag: "navigation", Keys: opts.GetKeys(opts.Config.Universal.ScrollLeft), Handler: self.handleScrollLeft, Description: self.c.Tr.ScrollLeft},
 		{Tag: "navigation", Keys: opts.GetKeys(opts.Config.Universal.ScrollRight), Handler: self.handleScrollRight, Description: self.c.Tr.ScrollRight},
+		{
+			Keys:              opts.GetKeys(opts.Config.Universal.ShowCommitMessage),
+			Handler:           self.showCommitMessage,
+			Description:       self.c.Tr.ShowCommitMessage,
+			DescriptionFunc:   self.showCommitMessageDescription,
+			GetDisabledReason: self.showCommitMessageDisabledReason,
+			Tooltip:           self.c.Tr.ShowCommitMessageTooltip,
+		},
 	}
 }
 
@@ -293,6 +319,13 @@ func (self *MainViewController) Context() types.Context {
 }
 
 func (self *MainViewController) togglePanel() error {
+	// With separate sections for staged and unstaged files, the other side of a
+	// file's diff is the file's row in the other section of the files panel.
+	if actions, ok := self.diffSource().(*WorkingTreeDiffActions); ok && actions.IsSectioned() {
+		actions.SelectRowInOtherSection()
+		return nil
+	}
+
 	if !self.otherContext.GetView().Visible {
 		return nil
 	}
@@ -478,6 +511,18 @@ func (self *MainViewController) pullRequestDescription(description string) func(
 	})
 }
 
+// lineOriginDescription describes a command that shows where a line of the diff came
+// from. Over a diff whose panel can't show that, such as a stash entry's, it describes
+// it as nothing; this keeps the command out of the keybindings menu there.
+func (self *MainViewController) lineOriginDescription(description string) func() string {
+	return self.diffSelectionDescription(func() string {
+		if _, ok := self.lineOriginDiff(); !ok {
+			return ""
+		}
+		return description
+	})
+}
+
 // copySelection copies the selected diff lines to the clipboard — not as the diff
 // renderer drew them, but as they read in the diff itself, which is both what you meant
 // to copy and the only form a renderer can't have mangled. A selection that is all
@@ -515,7 +560,7 @@ func (self *MainViewController) textOfSelection() string {
 		return ""
 	}
 	aboveDiff, fromDiff := self.c.Helpers().DiffLine.PlainDiffOfSelection(view, first, last,
-		func(paths []string) string { return source.PlainDiff(self.context, paths) })
+		func(paths []string) string { return source.PlainDiffLoader(self.context, paths)() })
 	if aboveDiff == "" {
 		// Only text that is all diff has a +/- column to lose: a line of a commit message
 		// may begin with a '-' without being a deletion of anything.
@@ -616,6 +661,74 @@ func (self *MainViewController) commitsOutsidePullRequestDisabledReason(commits 
 	return &types.DisabledReason{Text: self.c.Tr.CommitsNotInPullRequest}
 }
 
+// showOriginOfLineDisabledReason disables showing where the selected line came from
+// where there is no such line, or where its panel can't show it. The diff has to be the
+// one of the commits that the panel has selected, so that the commit that last changed
+// a line that the diff deletes or leaves alone is older than them; a diff against
+// another ref or the custom patch is no such diff.
+func (self *MainViewController) showOriginOfLineDisabledReason() *types.DisabledReason {
+	if reason := self.diffSelectionDisabledReason(); reason != nil {
+		return reason
+	}
+	if self.c.Modes().Diffing.Active() {
+		return &types.DisabledReason{Text: self.c.Tr.NotAvailableInDiffingMode}
+	}
+	if self.c.Helpers().DiffLine.ShowsCustomPatch(self.context.GetView()) {
+		return &types.DisabledReason{Text: self.c.Tr.NotAvailableForCustomPatch}
+	}
+	if _, ok := self.lineOriginDiff(); !ok {
+		return &types.DisabledReason{Text: self.c.Tr.NotAvailableForThisDiff}
+	}
+
+	if len(self.selectedLinesWithOrigin()) > 0 {
+		return nil
+	}
+	fileLines := self.selectedFileLines()
+	if lo.SomeBy(fileLines, func(line types.DiffLineInfo) bool { return line.Type == types.DiffLineDeleted }) {
+		// In a file without conflicts, a deleted line would have had an origin
+		return &types.DisabledReason{Text: self.c.Tr.NotAvailableForDeletedLineOfConflict}
+	}
+	if len(fileLines) > 0 {
+		return &types.DisabledReason{Text: self.c.Tr.LineAddedInThisDiff}
+	}
+	return &types.DisabledReason{Text: self.c.Tr.SelectDeletedOrContextLine}
+}
+
+// findMatchingDiffLineDescription describes finding a matching line as nothing over a
+// diff whose panel hands out no diff to search; this keeps it out of the keybindings
+// menu there.
+func (self *MainViewController) findMatchingDiffLineDescription() string {
+	if !self.isDiffView() || self.diffSource() == nil {
+		return ""
+	}
+	return self.c.Tr.FindMatchingDiffLine
+}
+
+// findMatchingDiffLineDisabledReason disables finding the line that matches the
+// selected one where there is no diff to search for it, and where the selection is
+// something else than a single added or deleted line. The pane previewing the custom
+// patch shows the patch's lines at the numbers that the patch gives them, so a match
+// found there would say nothing about the commit.
+func (self *MainViewController) findMatchingDiffLineDisabledReason() *types.DisabledReason {
+	if reason := self.diffSelectionDisabledReason(); reason != nil {
+		return reason
+	}
+	if self.diffSource() == nil {
+		return &types.DisabledReason{Text: self.c.Tr.NotAvailableForThisDiff}
+	}
+	view := self.context.GetView()
+	if self.c.Helpers().DiffLine.ShowsCustomPatch(view) {
+		return &types.DisabledReason{Text: self.c.Tr.NotAvailableForCustomPatch}
+	}
+	if first, last, ok := view.SelectedBufferLineRange(); !ok || first != last {
+		return &types.DisabledReason{Text: self.c.Tr.SelectSingleDiffLine}
+	}
+	if _, ok := self.c.Helpers().DiffLine.SelectedLineToMatch(view); !ok {
+		return &types.DisabledReason{Text: self.c.Tr.SelectAddedOrDeletedLine}
+	}
+	return nil
+}
+
 func (self *MainViewController) onClickInAlreadyFocusedView(opts gocui.ViewMouseBindingOpts) error {
 	self.selectClickedDiffLine(opts.Y)
 	return nil
@@ -712,12 +825,13 @@ func (self *MainViewController) onDragRelease(gocui.ViewMouseBindingOpts) error 
 // mid-drag, e.g. because a popup appeared, and gives up the mouse capture with it —
 // otherwise the pointer would keep driving a view that no longer has focus.
 func (self *MainViewController) GetOnFocusLost() func(types.OnFocusLostOpts) {
-	return func(types.OnFocusLostOpts) {
+	return func(opts types.OnFocusLostOpts) {
 		self.dragAutoscroller.Cancel()
 		if self.draggingWithMouse {
 			self.draggingWithMouse = false
 			self.c.GocuiGui().CancelMouseCapture()
 		}
+		self.c.Helpers().CommitJump.DiffPaneLostFocus(self.context, opts)
 	}
 }
 
@@ -1057,11 +1171,13 @@ func (self *MainViewController) handleGotoBottom() error {
 
 func (self *MainViewController) handleScrollLeft() error {
 	self.context.GetViewTrait().ScrollLeft()
+	afterScrollingSideways(self.context)
 	return nil
 }
 
 func (self *MainViewController) handleScrollRight() error {
 	self.context.GetViewTrait().ScrollRight()
+	afterScrollingSideways(self.context)
 	return nil
 }
 
@@ -1121,6 +1237,170 @@ func (self *MainViewController) openPullRequestAtSelectedLine() error {
 	self.c.LogAction(self.c.Tr.Actions.OpenPullRequest)
 	url := githubPullRequestLineURL(pr.Url, githubCommitRange(diff.Commits, diff.BaseHash), relativePath, info)
 	return self.c.OS().OpenLink(url)
+}
+
+// showOriginOfLine selects the commit that last changed the selected line, and the line
+// in that commit's diff. An added line stands for the lines that its change replaces
+// (see patch.Patch.OldLinesOfLine). Of several selected lines, such as a hunk, it takes
+// the commit that changed one of them most recently: the one that comes first in the
+// list of commits.
+//
+// Finding the commit can take a while, during which the user may go elsewhere. The
+// commit is only shown if they are still looking at the same diff when it is found.
+func (self *MainViewController) showOriginOfLine() error {
+	diff, ok := self.lineOriginDiff()
+	if !ok {
+		return nil
+	}
+	lines := self.selectedLinesWithOrigin()
+	if len(lines) == 0 {
+		return nil
+	}
+
+	return self.c.Helpers().LineOrigin.FindOriginsOfLines(diff, lines, func(origins helpers.LineOrigins) {
+		if self.c.Context().Current() != self.context {
+			return
+		}
+		if currentDiff, ok := self.lineOriginDiff(); !ok || currentDiff != diff {
+			return
+		}
+		self.lineOriginSource().showLineOrigin(self.context, lines[0], origins)
+	}, self.c.ErrorToast)
+}
+
+// findMatchingDiffLine selects the line of the diff that matches the selected line (see
+// DiffLineHelper.FindMatchingDiffLine).
+func (self *MainViewController) findMatchingDiffLine() error {
+	source := self.diffSource()
+	if source == nil {
+		return nil
+	}
+	return self.c.Helpers().DiffLine.FindMatchingDiffLine(self.context, func(paths []string) func() string {
+		return source.PlainDiffLoader(self.context, paths)
+	})
+}
+
+func (self *MainViewController) showCommitMessage() error {
+	commit := self.commitOfDiff()
+	if commit == nil {
+		return nil
+	}
+	return self.c.Helpers().CommitMessageOverlay.Show(commit)
+}
+
+// showCommitMessageDescription describes showing the commit message as nothing over
+// a diff that isn't a commit's, such as a stash entry's; this keeps it out of the
+// keybindings menu there.
+func (self *MainViewController) showCommitMessageDescription() string {
+	if self.commitOfDiff() == nil {
+		return ""
+	}
+	return self.c.Tr.ShowCommitMessage
+}
+
+func (self *MainViewController) showCommitMessageDisabledReason() *types.DisabledReason {
+	if self.commitOfDiff() == nil {
+		return &types.DisabledReason{Text: self.c.Tr.OnlyAvailableForCommits}
+	}
+	return nil
+}
+
+// commitOfDiff returns the commit whose diff the pane shows: the selected commit of
+// the list of commits beneath it, or the commit whose files the commit files panel
+// beneath it shows. It returns nil for any other diff.
+func (self *MainViewController) commitOfDiff() *models.Commit {
+	switch sidePanel := self.sidePanelBeneath().(type) {
+	case ContainsCommits:
+		return sidePanel.GetSelected()
+	case *context.CommitFilesContext:
+		return sidePanel.GetCommit()
+	}
+	return nil
+}
+
+// selectedFileLines returns the identities of the lines of files that the selection
+// covers, in the order of the diff: its added, deleted and context lines, but not its
+// headers.
+func (self *MainViewController) selectedFileLines() []types.DiffLineInfo {
+	view := self.context.GetView()
+	first, last, ok := view.SelectedBufferLineRange()
+	if !ok {
+		return nil
+	}
+	return lo.Filter(self.c.Helpers().DiffLine.DiffLinesInBufferRange(view, first, last),
+		func(line types.DiffLineInfo, _ int) bool { return line.IsContent() })
+}
+
+// selectedLinesWithOrigin returns the identities of the lines that the selection covers
+// and that stand for lines that a commit before the diff may have changed last: the
+// lines that stand for lines on the old side of the diff (see
+// DiffLineHelper.LinesWithOldSideInBufferRange).
+//
+// The diff of a file with merge conflicts has several old sides, and a deleted line
+// doesn't say which of them it is on. The lines that the file does have may come from a
+// commit on any side, even if the diff shows them as added.
+func (self *MainViewController) selectedLinesWithOrigin() []types.DiffLineInfo {
+	view := self.context.GetView()
+	first, last, ok := view.SelectedBufferLineRange()
+	if !ok {
+		return nil
+	}
+	linesWithOldSide := self.c.Helpers().DiffLine.LinesWithOldSideInBufferRange(view, first, last)
+
+	source := self.lineOriginSource()
+	if source == nil {
+		return linesWithOldSide
+	}
+	fileLines := self.selectedFileLines()
+	paths := lo.Uniq(lo.Map(fileLines, func(line types.DiffLineInfo, _ int) string { return line.Path }))
+	conflictedPaths := set.NewFromSlice(lo.Filter(paths, func(path string, _ int) bool { return source.hasMergeConflicts(path) }))
+	if conflictedPaths.Len() == 0 {
+		return linesWithOldSide
+	}
+	hasOldSide := set.NewFromSlice(linesWithOldSide)
+	return lo.Filter(fileLines, func(line types.DiffLineInfo, _ int) bool {
+		if conflictedPaths.Includes(line.Path) {
+			return line.Type != types.DiffLineDeleted
+		}
+		return hasOldSide.Includes(line)
+	})
+}
+
+// lineOriginSource returns the panel beneath as the thing that shows where the lines of
+// its diff came from, or nil where it doesn't.
+func (self *MainViewController) lineOriginSource() lineOriginSource {
+	source, _ := self.diffSource().(lineOriginSource)
+	return source
+}
+
+// lineOriginDiff returns the diff whose lines lineOriginSource shows the origins of, as
+// the panel beneath names it. ok is false where the panel can't show where its lines
+// came from.
+func (self *MainViewController) lineOriginDiff() (git_commands.DiffSides, bool) {
+	source := self.lineOriginSource()
+	if source == nil {
+		return git_commands.DiffSides{}, false
+	}
+	return source.lineOriginDiff(self.context)
+}
+
+// lineOriginSource is implemented by the panels that can show where a line of the diff
+// that they show in the focused main view came from: the commit that last changed the
+// line, in a list of commits.
+type lineOriginSource interface {
+	// lineOriginDiff returns the diff that pane shows. ok is false if the panel can't
+	// show where the lines of that diff came from.
+	lineOriginDiff(pane types.DiffPaneContext) (diff git_commands.DiffSides, ok bool)
+
+	// hasMergeConflicts reports whether the file at the given absolute path has merge
+	// conflicts. The diff then compares it to several versions at once.
+	hasMergeConflicts(path string) bool
+
+	// showLineOrigin selects the commit of one of origins in a list of commits, and the
+	// line of the origin in the commit's diff. It goes to the origin whose commit comes
+	// first in the list. line is the line of the diff that pane shows that the jump
+	// starts from; the jump from there is recorded in the jump history of the list.
+	showLineOrigin(pane types.DiffPaneContext, line types.DiffLineInfo, origins helpers.LineOrigins)
 }
 
 // pullRequestDiff returns the commits whose diff this pane is showing, and the branch

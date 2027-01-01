@@ -22,6 +22,21 @@ func (config *UserConfig) Validate() error {
 		[]string{"auto", "dark", "light"}); err != nil {
 		return err
 	}
+	diffColorSchemes := []string{"coloredBackground", "coloredText"}
+	if err := validateEnum("gui.theme.diffColors.scheme", config.Gui.Theme.DiffColors.Scheme, diffColorSchemes); err != nil {
+		return err
+	}
+	// The overrides for dark and light backgrounds don't have to set it
+	if scheme := config.Gui.DarkTheme.DiffColors.Scheme; scheme != "" {
+		if err := validateEnum("gui.darkTheme.diffColors.scheme", scheme, diffColorSchemes); err != nil {
+			return err
+		}
+	}
+	if scheme := config.Gui.LightTheme.DiffColors.Scheme; scheme != "" {
+		if err := validateEnum("gui.lightTheme.diffColors.scheme", scheme, diffColorSchemes); err != nil {
+			return err
+		}
+	}
 	if err := validateEnum("gui.showDivergenceFromBaseBranch", config.Gui.ShowDivergenceFromBaseBranch,
 		[]string{"none", "onlyArrow", "arrowAndNumber"}); err != nil {
 		return err
@@ -47,14 +62,27 @@ func (config *UserConfig) Validate() error {
 		return err
 	}
 	if err := validateEnum("git.log.order", config.Git.Log.Order,
-		[]string{"date-order", "author-date-order", "topo-order", "default"}); err != nil {
+		[]string{"date-order", "author-date-order", "topo-order"}); err != nil {
 		return err
 	}
 	if err := validateEnum("git.log.showGraph", config.Git.Log.ShowGraph,
 		[]string{"always", "never", "when-maximised"}); err != nil {
 		return err
 	}
+	if err := validateEnum("git.log.wholeGraphBranches", config.Git.Log.WholeGraphBranches,
+		[]string{"upstream", "local", "localAndUpstreams", "localAndRemote", "all"}); err != nil {
+		return err
+	}
 	if err := validateDiffRenderers(config.Git.DiffRenderers); err != nil {
+		return err
+	}
+	if err := validateBranchLogs("git.branchLogs", config.Git.BranchLogs); err != nil {
+		return err
+	}
+	if err := validateBranchLogs("git.allBranchesLogs", config.Git.AllBranchesLogs); err != nil {
+		return err
+	}
+	if err := validateSkipHookPrefixes(config.Git.SkipHookPrefixes); err != nil {
 		return err
 	}
 	if err := validateKeybindings(config.Keybinding); err != nil {
@@ -118,8 +146,33 @@ func validateSpinner(spinner SpinnerConfig) error {
 	return nil
 }
 
+func validateBranchLogs(name string, logs []BranchLogConfig) error {
+	if len(logs) == 0 {
+		return fmt.Errorf("%s: there must be at least one log.", name)
+	}
+	for _, log := range logs {
+		if log.CustomLogCommand == "" && log.WrapLines != nil {
+			return fmt.Errorf("%s: 'wrapLines' can only be used with 'customLogCommand'.", name)
+		}
+		if log.CustomLogCommand != "" && log.FirstParent {
+			return fmt.Errorf("%s: 'firstParent' can't be used with 'customLogCommand'.", name)
+		}
+	}
+	return nil
+}
+
+func validateSkipHookPrefixes(prefixes []string) error {
+	if slices.Contains(prefixes, "") {
+		return errors.New("git.skipHookPrefixes: a prefix must not be empty, because it would match every commit.")
+	}
+	return nil
+}
+
 func validateDiffRenderers(diffRenderers []DiffRendererConfig) error {
 	for _, diffRenderer := range diffRenderers {
+		if diffRenderer.LineNumbers && diffRenderer.Type != "builtin" {
+			return errors.New("git.diffRenderers: 'lineNumbers' can only be used with diff renderer type 'builtin'.")
+		}
 		switch diffRenderer.Type {
 		case "stdinFilter", "":
 			if diffRenderer.Command == "" {
@@ -142,8 +195,15 @@ func validateDiffRenderers(diffRenderers []DiffRendererConfig) error {
 			if diffRenderer.Command != "" {
 				return errors.New("git.diffRenderers: 'command' cannot be used with diff renderer type 'rawGit'.")
 			}
+		case "builtin":
+			if diffRenderer.Command != "" {
+				return errors.New("git.diffRenderers: 'command' cannot be used with diff renderer type 'builtin'.")
+			}
+			if len(diffRenderer.Args) > 0 {
+				return errors.New("git.diffRenderers: 'args' cannot be used with diff renderer type 'builtin'.")
+			}
 		default:
-			return fmt.Errorf("git.diffRenderers: unknown type '%s'. Allowed values: stdinFilter, extDiff, rawGit", diffRenderer.Type)
+			return fmt.Errorf("git.diffRenderers: unknown type '%s'. Allowed values: stdinFilter, extDiff, rawGit, builtin", diffRenderer.Type)
 		}
 	}
 	return nil
@@ -166,6 +226,16 @@ func validateEnum(name string, value string, allowedValues []string) error {
 }
 
 func validateKeybindingsRecurse(path string, node any) error {
+	if keybinding, ok := node.(Keybinding); ok {
+		for i, key := range keybinding.Keys {
+			if !isValidKeybindingKey(key) {
+				return fmt.Errorf("Unrecognized key '%s' for keybinding '%s[%d]'. For permitted values see %s",
+					key, path, i, constants.Links.Docs.CustomKeybindings)
+			}
+		}
+		return nil
+	}
+
 	value := reflect.ValueOf(node)
 	if value.Kind() == reflect.Struct {
 		for _, field := range reflect.VisibleFields(reflect.TypeOf(node)) {
@@ -187,12 +257,6 @@ func validateKeybindingsRecurse(path string, node any) error {
 				return err
 			}
 		}
-	} else if value.Kind() == reflect.String {
-		key := node.(string)
-		if !isValidKeybindingKey(key) {
-			return fmt.Errorf("Unrecognized key '%s' for keybinding '%s'. For permitted values see %s",
-				key, path, constants.Links.Docs.CustomKeybindings)
-		}
 	} else {
 		log.Fatalf("Unexpected type for property '%s': %s", path, value.Kind())
 	}
@@ -204,7 +268,7 @@ func validateKeybindings(keybindingConfig KeybindingConfig) error {
 }
 
 func validateCustomCommandKey(key Keybinding) error {
-	for _, k := range key {
+	for _, k := range key.Keys {
 		if !isValidKeybindingKey(k) {
 			return fmt.Errorf("Unrecognized key '%s' for custom command. For permitted values see %s",
 				k, constants.Links.Docs.CustomKeybindings)
@@ -269,7 +333,7 @@ func validateCustomCommands(customCommands []CustomCommand) error {
 				len(customCommand.OutputTitle) > 0 ||
 				customCommand.After != nil {
 				commandRef := ""
-				if len(customCommand.Key) > 0 {
+				if len(customCommand.Key.Keys) > 0 {
 					commandRef = fmt.Sprintf(" with key '%s'", customCommand.Key.String())
 				}
 				return fmt.Errorf("Error with custom command%s: it is not allowed to use both commandMenu and any of the other fields except key and description.", commandRef)
@@ -305,7 +369,7 @@ func validateCustomCommands(customCommands []CustomCommand) error {
 
 func validateCustomCommandPrompt(prompt CustomCommandPrompt) error {
 	for _, option := range prompt.Options {
-		for _, k := range option.Key {
+		for _, k := range option.Key.Keys {
 			if !isValidKeybindingKey(k) {
 				return fmt.Errorf("Unrecognized key '%s' for custom command prompt option. For permitted values see %s",
 					k, constants.Links.Docs.CustomKeybindings)

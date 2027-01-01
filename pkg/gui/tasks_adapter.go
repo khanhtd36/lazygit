@@ -19,10 +19,25 @@ func (gui *Gui) newCmdTask(view *gocui.View, cmd *exec.Cmd, prefix types.Prefix)
 		cmdStr,
 	).Debug("RunCommand")
 
+	// The command lays its output out to the width of the view (git's diffstat
+	// graph does), as a diff renderer does.
+	gui.renderAfterLayout(view, func(reservation tasks.TaskReservation, width int) error {
+		spec := renderSpec{view: view, cmd: cmd, width: width}
+		return gui.newTaskForRender(reservation, spec, prefix, cmdStr, gui.plainRender)
+	})
+
+	return nil
+}
+
+// renderAfterLayout creates the task of a render into view, which lays its
+// output out to the width of the view, once the layout has settled that width.
+// Taking the width there, on the UI thread, also keeps the task goroutine from
+// reading the view's live dimensions while it streams output.
+func (gui *Gui) renderAfterLayout(view *gocui.View, createTask func(reservation tasks.TaskReservation, width int) error) {
 	manager := gui.getManager(view)
-	// The task is only created after the layout (see below), but it has to take
-	// its place among the view's tasks now. Otherwise a task asked for after this
-	// one, but created before the layout, would be replaced by it.
+	// The task is only created after the layout, but it has to take its place
+	// among the view's tasks now. Otherwise a task asked for after this one, but
+	// created before the layout, would be replaced by it.
 	reservation := manager.ReserveTask()
 
 	// Mark the view as loading synchronously (before the task's goroutine runs
@@ -35,21 +50,13 @@ func (gui *Gui) newCmdTask(view *gocui.View, cmd *exec.Cmd, prefix types.Prefix)
 	// thumb to shrink and snap back as the rest loads.
 	view.FreezeScrollbarHeight()
 
-	// The command lays its output out to the width of the view (git's diffstat
-	// graph does), and only the layout settles that, so the task is created after
-	// it, as a diff renderer's is. Taking the width there, on the UI thread, also
-	// keeps the task goroutine from reading the view's live dimensions while it
-	// streams output.
 	gui.afterLayout(func() error {
 		if manager.IsSuperseded(reservation) {
 			return nil
 		}
 
-		spec := renderSpec{view: view, cmd: cmd, width: gui.renderWidth(view)}
-		return gui.newTaskForRender(reservation, spec, prefix, cmdStr, gui.plainRender)
+		return createTask(reservation, gui.renderWidth(view))
 	})
-
-	return nil
 }
 
 // plainRender runs the command as it is, with its output going straight into
@@ -79,20 +86,18 @@ func (gui *Gui) plainRender(spec renderSpec) (startRender, onCloseRender) {
 
 // startCmdWithPipe starts cmd with its stdout and stderr going to a single
 // pipe, and returns the command along with the pipe's read end, in the shape
-// that NewCmdTask expects from its start func. It never returns a nil reader,
-// because NewCmdTask's scanner panics on one: when the pipe can't be created
-// the command isn't started at all, and an empty reader is returned so that
-// the task shuts down cleanly with the error in the log.
+// that NewCmdTask expects from its start func. If the command can't be started,
+// the returned reader provides the error instead, so that the view shows what
+// went wrong where the output would have been.
 func startCmdWithPipe(cmd *exec.Cmd, log *logrus.Entry) (tasks.Cmd, io.ReadCloser) {
 	r, err := cmd.StdoutPipe()
+	if err == nil {
+		cmd.Stderr = cmd.Stdout
+		err = cmd.Start()
+	}
 	if err != nil {
 		log.Error(err)
-		return tasks.ExecCmd{Cmd: cmd}, io.NopCloser(strings.NewReader(""))
-	}
-	cmd.Stderr = cmd.Stdout
-
-	if err := cmd.Start(); err != nil {
-		log.Error(err)
+		return tasks.ExecCmd{Cmd: cmd}, io.NopCloser(strings.NewReader(err.Error()))
 	}
 
 	return tasks.ExecCmd{Cmd: cmd}, r
@@ -108,6 +113,7 @@ func (gui *Gui) newStringTaskWithoutScroll(view *gocui.View, str string) error {
 	// Whatever the view was going to be put back to belonged to a re-render of its
 	// content; this is a message instead, so there is nothing to put back.
 	manager.DropRestoreForNextTask()
+	delete(gui.widthsAtRender, view.Name())
 
 	f := func(tasks.TaskOpts) error {
 		return gui.g.OnUIThreadAndWaitBackground(func() {
@@ -129,6 +135,7 @@ func (gui *Gui) newStringTaskWithScroll(view *gocui.View, str string, originX in
 	// Whatever the view was going to be put back to belonged to a re-render of its
 	// content; this is a message instead, so there is nothing to put back.
 	manager.DropRestoreForNextTask()
+	delete(gui.widthsAtRender, view.Name())
 
 	f := func(tasks.TaskOpts) error {
 		return gui.g.OnUIThreadAndWaitBackground(func() {
@@ -151,6 +158,7 @@ func (gui *Gui) newStringTaskWithKey(view *gocui.View, str string, key string) e
 	// Whatever the view was going to be put back to belonged to a re-render of its
 	// content; this is a message instead, so there is nothing to put back.
 	manager.DropRestoreForNextTask()
+	delete(gui.widthsAtRender, view.Name())
 
 	f := func(tasks.TaskOpts) error {
 		return gui.g.OnUIThreadAndWaitBackground(func() {
